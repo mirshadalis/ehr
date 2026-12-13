@@ -27,6 +27,13 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
       await setTimeout(100);
     }
 
+    const docs = await fetch(api + '/docs-json');
+    assert.equal(docs.status, 200);
+    const spec = await docs.json();
+    assert.equal(spec.components.securitySchemes.ehr_session.in, 'cookie');
+    assert.equal(spec.paths['/auth/nonce'].get.parameters[0].name, 'wallet');
+    assert.deepEqual(spec.paths['/me'].patch.security, [{ ehr_session: [] }]);
+
     async function nonce(account = wallet) {
       const response = await fetch(api + '/auth/nonce?wallet=' + account.address);
       assert.equal(response.status, 200);

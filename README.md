@@ -18,6 +18,8 @@ docker compose up -d --wait postgres
 
 Apply the API database migrations with `npm exec -w api -- prisma migrate deploy`. The wallet sign-in integration test uses the configured local database and runs with `npm run test:auth -w api`. The sign-in origin defaults to `http://127.0.0.1:3000` and can be set with `WEB_ORIGIN`.
 
+With the API running, open [Swagger UI](http://127.0.0.1:3001/docs) or fetch the [OpenAPI JSON](http://127.0.0.1:3001/docs-json).
+
 If Docker runs inside Ubuntu on WSL, run the Compose commands from the repository directory in Ubuntu. Prefix them with `sudo` if your Ubuntu account needs it to access Docker.
 
 Start each app in its own terminal at the repository root.

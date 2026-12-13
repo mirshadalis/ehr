@@ -1,8 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Header, Injectable,
-  Module, Post, Query, Req, Res, UnauthorizedException, UseGuards,
+  BadRequestException, Body, Controller, createParamDecorator, ForbiddenException, Get, Header, Injectable,
+  Module, Post, Query, Req, Res, SetMetadata, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
+import type { CanActivate, ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { getAddress, isHex, recoverMessageAddress } from 'viem';
@@ -11,7 +14,7 @@ import { Database, DatabaseModule } from './database.js';
 
 const nonceTtl = 5 * 60 * 1000;
 const sessionTtl = 24 * 60 * 60 * 1000;
-const sessionCookie = 'ehr_session';
+export const sessionCookie = 'ehr_session';
 const challengeCookie = 'ehr_challenge';
 
 function token() {
@@ -110,6 +113,48 @@ export class WalletAuth {
   }
 }
 
+type Role = 'PATIENT' | 'DOCTOR' | 'ADMIN';
+type WalletRequest = Request & { authenticatedWallet?: string };
+const rolesKey = 'ehr:roles';
+
+export const RequireRoles = (...roles: Role[]) => SetMetadata(rolesKey, roles);
+
+export const CurrentWallet = createParamDecorator((_data: unknown, context: ExecutionContext) => {
+  const wallet = context.switchToHttp().getRequest<WalletRequest>().authenticatedWallet;
+  if (!wallet) throw new UnauthorizedException('Sign in to continue');
+  return wallet;
+});
+
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(private readonly auth: WalletAuth) {}
+
+  async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<WalletRequest>();
+    req.authenticatedWallet = await this.auth.requireWallet(req);
+    return true;
+  }
+}
+
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(private readonly db: Database, private readonly reflector: Reflector) {}
+
+  async canActivate(context: ExecutionContext) {
+    const roles = this.reflector.getAllAndOverride<Role[]>(rolesKey, [context.getHandler(), context.getClass()]);
+    if (!roles?.length) return true;
+    const wallet = context.switchToHttp().getRequest<WalletRequest>().authenticatedWallet;
+    if (!wallet) throw new UnauthorizedException('Sign in to continue');
+    const { rows } = await this.db.query<{ role: Role }>(
+      'SELECT role FROM "users" WHERE wallet = $1 AND status = $2',
+      [wallet, 'ACTIVE'],
+    );
+    if (!rows[0] || !roles.includes(rows[0].role)) throw new ForbiddenException('Required role is unavailable');
+    return true;
+  }
+}
+
+@ApiTags('Wallet authentication')
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
 class AuthController {
@@ -120,6 +165,8 @@ class AuthController {
   }
 
   @Get('nonce')
+  @ApiOperation({ summary: 'Get a browser-bound Base Sepolia sign-in challenge' })
+  @ApiQuery({ name: 'wallet', type: String, required: true })
   @Header('Cache-Control', 'no-store')
   async nonce(@Query('wallet') wallet: unknown, @Res({ passthrough: true }) res: Response) {
     const { binding, message } = await this.auth.challenge(wallet);
@@ -128,6 +175,13 @@ class AuthController {
   }
 
   @Post('verify')
+  @ApiOperation({ summary: 'Exchange a signed challenge for a session cookie' })
+  @ApiBody({
+    schema: {
+      type: 'object', required: ['message', 'signature'],
+      properties: { message: { type: 'string' }, signature: { type: 'string', pattern: '^0x[0-9a-fA-F]{130}$' } },
+    },
+  })
   @Header('Cache-Control', 'no-store')
   async verify(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: unknown) {
     requireOrigin(req);
@@ -140,6 +194,7 @@ class AuthController {
   }
 
   @Post('logout')
+  @ApiOperation({ summary: 'Revoke the current session' })
   @Header('Cache-Control', 'no-store')
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     requireOrigin(req);
@@ -157,7 +212,7 @@ export function requireOrigin(req: Request) {
 @Module({
   imports: [DatabaseModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }])],
   controllers: [AuthController],
-  providers: [WalletAuth],
-  exports: [WalletAuth],
+  providers: [WalletAuth, SessionGuard, RolesGuard],
+  exports: [WalletAuth, DatabaseModule, SessionGuard, RolesGuard],
 })
 export class AuthModule {}

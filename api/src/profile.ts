@@ -1,10 +1,11 @@
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException,
-  Get, Header, Module, Patch, Req,
+  Get, Header, Module, Patch, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { AuthModule, requireOrigin, WalletAuth } from './auth.js';
-import { Database, DatabaseModule } from './database.js';
+import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { AuthModule, CurrentWallet, requireOrigin, SessionGuard, sessionCookie } from './auth.js';
+import { Database } from './database.js';
 
 const fields = 'wallet, role, name, status, public_key AS "publicKey", registration_number AS "registrationNumber"';
 
@@ -34,23 +35,37 @@ function parseProfile(body: unknown) {
   };
 }
 
+@ApiTags('Profiles')
+@ApiCookieAuth(sessionCookie)
 @Controller('me')
+@UseGuards(SessionGuard)
 class ProfileController {
-  constructor(private readonly auth: WalletAuth, private readonly db: Database) {}
+  constructor(private readonly db: Database) {}
 
   @Get()
+  @ApiOperation({ summary: 'Read the signed-in wallet profile' })
   @Header('Cache-Control', 'no-store')
-  async getProfile(@Req() req: Request) {
-    const wallet = await this.auth.requireWallet(req);
+  async getProfile(@CurrentWallet() wallet: string) {
     const result = await this.db.query(`SELECT ${fields} FROM "users" WHERE wallet = $1`, [wallet]);
     return { wallet, profile: result.rows[0] ?? null };
   }
 
   @Patch()
+  @ApiOperation({ summary: 'Register as a patient, apply as a doctor, or update your profile' })
+  @ApiBody({
+    schema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        role: { type: 'string', enum: ['PATIENT', 'DOCTOR'] },
+        name: { type: 'string', maxLength: 120 },
+        registrationNumber: { type: 'string', maxLength: 80 },
+        publicKey: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' },
+      },
+    },
+  })
   @Header('Cache-Control', 'no-store')
-  async updateProfile(@Req() req: Request, @Body() body: unknown) {
+  async updateProfile(@Req() req: Request, @CurrentWallet() wallet: string, @Body() body: unknown) {
     requireOrigin(req);
-    const wallet = await this.auth.requireWallet(req);
     const { role, name, registrationNumber, publicKey } = parseProfile(body);
     if (role) {
       if (!name || (role === 'DOCTOR' && !registrationNumber) || (role === 'PATIENT' && registrationNumber)) {
@@ -79,5 +94,5 @@ class ProfileController {
   }
 }
 
-@Module({ imports: [AuthModule, DatabaseModule], controllers: [ProfileController] })
+@Module({ imports: [AuthModule], controllers: [ProfileController] })
 export class ProfileModule {}

@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AuthModule, webOrigin } from './auth.js';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AuthModule, sessionCookie, webOrigin } from './auth.js';
 import { ProfileModule } from './profile.js';
 
 @Controller()
@@ -19,6 +20,12 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
   app.enableCors({ origin: webOrigin().origin, credentials: true });
+  const openApi = new DocumentBuilder()
+    .setTitle('Blockchain EHR API')
+    .setVersion('0.2.0')
+    .addCookieAuth(sessionCookie, { type: 'apiKey' }, sessionCookie)
+    .build();
+  SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, openApi));
   await app.listen(Number(process.env.API_PORT ?? 3001), '127.0.0.1');
 }
 
