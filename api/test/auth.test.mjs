@@ -116,6 +116,37 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await fetch(api + '/records')).status, 401);
     assert.equal((await fetch(api + '/records', { headers: { cookie: sessionCookie } })).status, 403);
     const ownerHeaders = { cookie: patientCookie, origin };
+    const appointmentId = BigInt(txHash).toString();
+    const slotStart = String(Math.floor(Date.now() / 1000) + 172800);
+    const eventData = { id: appointmentId, doctor: wallet.address, patient: patient.address,
+      slotId: txHash, slotStart, amountWei: '42' };
+    async function escrowEvent(name, data, index) {
+      await db.query(
+        `INSERT INTO chain_events (chain_id, contract, block_number, block_hash, tx_hash, log_index, name, data)
+         VALUES ($1, $2, 1, $3, $3, $4, $5, $6)`,
+        [deployment.chainId, deployment.ConsultationEscrow.toLowerCase(), txHash, index, name, data],
+      );
+    }
+    const verifyBooking = () => fetch(api + '/appointments', {
+      method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ txHash }),
+    });
+    const slots = async () => {
+      const response = await fetch(api + '/slots?doctor=' + wallet.address, { headers: ownerHeaders });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    await escrowEvent('FeeSet', eventData, 2);
+    await escrowEvent('SlotPublished', eventData, 3);
+    assert.equal((await verifyBooking()).status, 409);
+    assert.deepEqual(await slots(), [{ slotId: txHash, slotStart, amountWei: '42' }]);
+    await escrowEvent('Booked', eventData, 4);
+    const booking = await verifyBooking();
+    assert.equal(booking.status, 201);
+    assert.equal((await booking.json()).status, 'BOOKED');
+    assert.deepEqual(await slots(), []);
+    await escrowEvent('StatusChanged', { id: appointmentId, status: 3 }, 5);
+    assert.equal((await (await verifyBooking()).json()).status, 'CANCELLED');
+    assert.deepEqual(await slots(), [{ slotId: txHash, slotStart, amountWei: '42' }]);
     const context = { patient: patient.address, recordId };
     const plaintext = new TextEncoder().encode('Synthetic clinical record');
     const { recordKey, record } = await encryptRecord(context, plaintext);
