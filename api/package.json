@@ -6,7 +6,9 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../.env dist/main.js",
     "dev": "npm run build && npm start",
-    "test:auth": "npm run build && node --env-file-if-exists=../.env --test test/auth.test.mjs"
+    "test:auth": "npm run build && node --env-file-if-exists=../.env --test test/auth.test.mjs",
+    "indexer": "node --env-file-if-exists=../.env dist/indexer-runner.js",
+    "test:indexer": "npm run build && node --env-file-if-exists=../.env --test test/indexer.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

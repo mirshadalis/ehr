@@ -45,3 +45,28 @@ model AuthSession {
   @@index([expiresAt])
   @@map("auth_sessions")
 }
+
+model ChainEvent {
+  chainId Int @map("chain_id")
+  contract String @db.VarChar(42)
+  blockNumber BigInt @map("block_number")
+  blockHash String @map("block_hash") @db.VarChar(66)
+  txHash String @map("tx_hash") @db.VarChar(66)
+  logIndex Int @map("log_index")
+  name String
+  data Json
+
+  @@id([chainId, txHash, logIndex])
+  @@index([chainId, contract, blockNumber, logIndex], map: "chain_events_contract_order_idx")
+  @@map("chain_events")
+}
+
+model IndexerState {
+  chainId Int @map("chain_id")
+  contract String @db.VarChar(42)
+  lastBlock BigInt @map("last_block")
+  lastBlockHash String? @map("last_block_hash") @db.VarChar(66)
+
+  @@id([chainId, contract])
+  @@map("indexer_state")
+}

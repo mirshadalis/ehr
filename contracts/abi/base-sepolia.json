@@ -1,5 +1,9 @@
 {
   "chainId": 84532,
   "EHRRegistry": "0x4b18fdE7da5d453A9BFDa8B085C9b46dD486D410",
-  "ConsultationEscrow": "0xb47893CCD8f9ea828CBC3C64bBF0e0D7116CBBF1"
+  "ConsultationEscrow": "0xb47893CCD8f9ea828CBC3C64bBF0e0D7116CBBF1",
+  "deploymentBlocks": {
+    "EHRRegistry": 71273116,
+    "ConsultationEscrow": 71273144
+  }
 }
