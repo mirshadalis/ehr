@@ -4,15 +4,19 @@ import { baseSepolia } from 'viem/chains';
 import deployments from '../../contracts/abi/base-sepolia.json';
 import { deriveWalletKey, walletKeyMessage } from './record-crypto';
 
-const registry = {
+export const registry = {
   address: getAddress(deployments.EHRRegistry),
   abi: parseAbi([
     'function encryptionKeys(address wallet) view returns (bytes32)',
     'function setEncryptionKey(bytes32 publicKey)',
+    'function registeredPatient(address wallet) view returns (bool)',
+    'function registerPatient()',
+    'function addRecord(address patient, bytes32 ciphertextHash)',
+    'event RecordAdded(address indexed patient, address indexed author, bytes32 ciphertextHash)',
   ]),
 };
 
-function chainClient(provider: EIP1193Provider) {
+export function chainClient(provider: EIP1193Provider) {
   return createPublicClient({ chain: baseSepolia, transport: custom(provider) });
 }
 

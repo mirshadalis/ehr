@@ -31,12 +31,12 @@ function hex(value: unknown, length: number) {
   return value.toLowerCase();
 }
 
-const confirmedSql = `EXISTS (
-  SELECT 1 FROM chain_events e
+const anchorSql = `
+  SELECT e.tx_hash FROM chain_events e
   WHERE e.chain_id = $2 AND e.contract = $3 AND e.name = 'RecordAdded'
   AND lower(e.data->>'patient') = r.owner_wallet AND lower(e.data->>'author') = r.owner_wallet
   AND e.data->>'ciphertextHash' = r.ciphertext_hash
-)`;
+  ORDER BY e.block_number, e.log_index LIMIT 1`;
 
 @Controller('records')
 @UseGuards(SessionGuard, RolesGuard)
@@ -109,7 +109,8 @@ class RecordsController {
   @Header('Cache-Control', 'no-store')
   async list(@CurrentWallet() wallet: string) {
     const { rows } = await this.db.query(
-      `SELECT r.id, r.category, r.created_at AS "createdAt", ${confirmedSql} AS confirmed
+      `SELECT r.id, r.category, r.created_at AS "createdAt",
+              r.ciphertext_hash AS "ciphertextHash", EXISTS (${anchorSql}) AS confirmed
        FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL
        ORDER BY created_at DESC, id DESC LIMIT 100`,
       [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase()],
@@ -121,18 +122,19 @@ class RecordsController {
   @Header('Cache-Control', 'no-store')
   async read(@CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string) {
     const { rows: [record] } = await this.db.query(
-      `SELECT r.category, r.cid, r.iv, r.ciphertext_hash AS "ciphertextHash",
+      `SELECT r.category, r.cid, r.iv, r.ciphertext_hash AS "ciphertextHash", anchor.tx_hash AS "transactionHash",
               k.wrapped_key AS "wrappedKey", k.ephemeral_public_key AS "ephemeralPublicKey", k.iv AS "keyIv"
        FROM records r JOIN record_keys k ON k.record_id = r.id AND k.recipient = $1
-       WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL AND r.id = $4 AND ${confirmedSql}`,
+       JOIN LATERAL (${anchorSql}) anchor ON true
+       WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL AND r.id = $4`,
       [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase(), id],
     );
     if (!record) throw new NotFoundException('Record unavailable');
     const pinata = storage();
     try {
       const ciphertext = await pinata.download(record.cid, record.ciphertextHash);
-      const { category, iv, ciphertextHash, wrappedKey, ephemeralPublicKey, keyIv } = record;
-      return { id, category, iv, ciphertextHash, ciphertext: ciphertext.toString('base64'),
+      const { category, iv, ciphertextHash, transactionHash, wrappedKey, ephemeralPublicKey, keyIv } = record;
+      return { id, category, iv, ciphertextHash, transactionHash, ciphertext: ciphertext.toString('base64'),
         key: { wrappedKey, ephemeralPublicKey, iv: keyIv } };
     } catch {
       throw new BadGatewayException('Ciphertext download failed');
