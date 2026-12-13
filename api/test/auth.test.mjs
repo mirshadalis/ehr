@@ -5,10 +5,12 @@ import { createServer } from 'node:http';
 import { env, execPath } from 'node:process';
 import { setTimeout } from 'node:timers/promises';
 import { test } from 'node:test';
+import deployment from '../../contracts/abi/base-sepolia.json' with { type: 'json' };
+import { deriveWalletKey, walletKeyMessage, encryptRecord, wrapRecordKey, unwrapRecordKey, decryptRecord } from '../../web/lib/record-crypto.ts';
 import { Pool } from 'pg';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-test('wallet challenges expire, are single-use, and are bound to the browser and SIWE fields', async () => {
+test('wallet sessions enforce profile and grant checks throughout the encrypted record lifecycle', async () => {
   const origin = 'http://127.0.0.1:3000';
   const api = 'http://127.0.0.1:33001';
   let granted = false;
@@ -26,8 +28,8 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   });
   await new Promise((resolve) => rpc.listen(0, '127.0.0.1', resolve));
-  const server = spawn(execPath, ['dist/main.js'], {
-    env: { ...env, NODE_ENV: 'test', WEB_ORIGIN: origin, API_PORT: '33001',
+  const server = spawn(execPath, ['--import', './test/pinata-fixture.mjs', 'dist/main.js'], {
+    env: { ...env, NODE_ENV: 'test', PINATA_GATEWAY_URL: 'https://records.invalid', PINATA_JWT: 'fixture', WEB_ORIGIN: origin, API_PORT: '33001',
       BASE_SEPOLIA_RPC_URL: 'http://127.0.0.1:' + rpc.address().port },
     stdio: 'ignore',
   });
@@ -35,6 +37,7 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
   const wallet = privateKeyToAccount(generatePrivateKey());
   const patient = privateKeyToAccount(generatePrivateKey());
   const recordId = randomUUID();
+  const txHash = '0x' + createHash('sha256').update(recordId).digest('hex');
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -111,15 +114,20 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     assert.equal((await profile({ wallet: wallet.address, name: 'Other wallet' }, patientCookie)).status, 403);
     assert.equal((await fetch(api + '/records')).status, 401);
     assert.equal((await fetch(api + '/records', { headers: { cookie: sessionCookie } })).status, 403);
-    await db.query(
-      'INSERT INTO records (id, owner_wallet, author_wallet, category, ciphertext_hash, iv) VALUES ($1, $2, $2, $3, $4, $5)',
-      [recordId, patient.address.toLowerCase(), 'synthetic', '0x' + '1'.repeat(64), '0x' + '2'.repeat(24)],
-    );
-    await db.query(
-      'INSERT INTO record_keys (record_id, recipient, wrapped_key, ephemeral_public_key, iv) VALUES ($1, $2, $3, $4, $5)',
-      [recordId, patient.address.toLowerCase(), '0x' + '3'.repeat(96), '0x' + '4'.repeat(64), '0x' + '5'.repeat(24)],
-    );
     const ownerHeaders = { cookie: patientCookie, origin };
+    const context = { patient: patient.address, recordId };
+    const plaintext = new TextEncoder().encode('Synthetic clinical record');
+    const { recordKey, record } = await encryptRecord(context, plaintext);
+    const ownerKey = await deriveWalletKey(patient.address, await patient.signMessage({ message: walletKeyMessage(patient.address) }));
+    const wrapped = await wrapRecordKey(context, recordKey, ownerKey.publicKey);
+    const upload = new FormData();
+    for (const [field, value] of Object.entries({
+      id: recordId, category: 'synthetic', ciphertextHash: record.ciphertextHash, iv: record.iv,
+      wrappedKey: wrapped.wrappedKey, keyIv: wrapped.iv, ephemeralPublicKey: wrapped.ephemeralPublicKey,
+    })) upload.set(field, value);
+    upload.set('file', new Blob([record.ciphertext]), 'record.bin');
+    const uploaded = await fetch(api + '/records', { method: 'POST', headers: ownerHeaders, body: upload });
+    assert.equal(uploaded.status, 201);
     assert.equal((await fetch(api + '/access-history')).status, 401);
     const history = await fetch(api + '/access-history', { headers: ownerHeaders });
     assert.equal(history.status, 200);
@@ -148,6 +156,24 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     });
     assert.equal(share.status, 201);
     assert.equal((await doctorRead()).status, 404);
+    const event = { patient: patient.address, author: wallet.address, ciphertextHash: record.ciphertextHash };
+    await db.query(
+      `INSERT INTO chain_events (chain_id, contract, block_number, block_hash, tx_hash, log_index, name, data)
+       VALUES ($1, $2, 1, $3, $3, 0, 'RecordAdded', $4)`,
+      [deployment.chainId, deployment.EHRRegistry.toLowerCase(), txHash, event],
+    );
+    const ownerRead = () => fetch(api + '/records/' + recordId, { headers: ownerHeaders });
+    assert.equal((await ownerRead()).status, 404);
+    await db.query('UPDATE chain_events SET data = $1 WHERE tx_hash = $2', [{ ...event, author: patient.address }, txHash]);
+    const confirmed = await ownerRead();
+    assert.equal(confirmed.status, 200);
+    const downloaded = await confirmed.json();
+    assert.equal(downloaded.transactionHash, txHash);
+    const recovered = await unwrapRecordKey(context, downloaded.key, ownerKey.privateKey);
+    assert.deepEqual(await decryptRecord(context, {
+      ...downloaded, ciphertext: new Uint8Array(Buffer.from(downloaded.ciphertext, 'base64')),
+    }, recovered), plaintext);
+    assert.equal((await doctorRead()).status, 200);
     const removeKeys = () => fetch(api + '/records/keys/' + wallet.address, { method: 'DELETE', headers: ownerHeaders });
     assert.equal((await removeKeys()).status, 409);
     granted = false;
@@ -173,6 +199,8 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     rpc.close();
     const wallets = [wallet.address.toLowerCase(), patient.address.toLowerCase()];
     try {
+      await db.query('DELETE FROM chain_events WHERE tx_hash = $1', [txHash]);
+      await db.query('DELETE FROM record_access_log WHERE record_id = $1', [recordId]);
       await db.query('DELETE FROM records WHERE id = $1', [recordId]);
       await db.query('DELETE FROM "users" WHERE wallet = ANY($1::text[])', [wallets]);
       await db.query('DELETE FROM "auth_sessions" WHERE wallet = ANY($1::text[])', [wallets]);
