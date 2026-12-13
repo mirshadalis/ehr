@@ -84,6 +84,29 @@ export class OwnerRecords {
     return hash;
   }
 
+  async patients(after?: Address): Promise<{ patients: Address[]; nextCursor: Address | null }> {
+    const url = new URL('/doctor/patients', this.api);
+    if (after) url.searchParams.set('after', after);
+    const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
+    if (!response.ok) throw new Error('Patient list unavailable (' + response.status + ')');
+    return response.json();
+  }
+
+  async publishKey() {
+    const identity = await unlockWalletKey(this.provider, this.account);
+    identity.privateKey.fill(0);
+  }
+
+  async saveDownload(id: string, patient: Address = this.account) {
+    const data = await this.download(id, patient);
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = id + '.bin';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async list(patient?: Address): Promise<OwnerRecord[]> {
     return (await this.request(patient ? '?patient=' + patient : '')).json();
   }

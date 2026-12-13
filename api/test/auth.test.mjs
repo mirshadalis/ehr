@@ -163,6 +163,17 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
        VALUES ($1, $2, 1, $3, $3, 0, 'RecordAdded', $4)`,
       [deployment.chainId, deployment.EHRRegistry.toLowerCase(), txHash, event],
     );
+    await db.query(
+      `INSERT INTO chain_events (chain_id, contract, block_number, block_hash, tx_hash, log_index, name, data)
+       VALUES ($1, $2, 1, $3, $3, 1, 'AccessGranted', $4)`,
+      [deployment.chainId, deployment.EHRRegistry.toLowerCase(), txHash, { patient: patient.address, doctor: wallet.address }],
+    );
+    const listPatients = async (cookie) => {
+      const response = await fetch(api + '/doctor/patients', { headers: { cookie } });
+      assert.equal(response.status, 200);
+      return (await response.json()).patients;
+    };
+    assert.deepEqual(await listPatients(sessionCookie), [patient.address.toLowerCase()]);
     const ownerRead = () => fetch(api + '/records/' + recordId, { headers: ownerHeaders });
     assert.equal((await ownerRead()).status, 404);
     await db.query('UPDATE chain_events SET data = $1 WHERE tx_hash = $2', [{ ...event, author: patient.address }, txHash]);
@@ -183,6 +194,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     const otherCookie = otherLogin.headers.getSetCookie().find((header) => header.startsWith('ehr_session=')).split(';')[0];
     assert.equal((await profile({ role: 'DOCTOR', name: 'Other doctor', registrationNumber: 'REG-456' }, otherCookie)).status, 200);
     await db.query('UPDATE users SET status = $1 WHERE wallet = $2', ['ACTIVE', otherDoctor.address.toLowerCase()]);
+    assert.deepEqual(await listPatients(otherCookie), []);
     const denied = await fetch(api + '/records/' + recordId + '?patient=' + patient.address, { headers: { cookie: otherCookie } });
     assert.equal(denied.status, 403);
     const audit = await (await fetch(api + '/access-history', { headers: ownerHeaders })).json();
@@ -191,6 +203,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     const removeKeys = () => fetch(api + '/records/keys/' + wallet.address, { method: 'DELETE', headers: ownerHeaders });
     assert.equal((await removeKeys()).status, 409);
     granted = false;
+    assert.deepEqual(await listPatients(sessionCookie), []);
     assert.equal((await doctorRead()).status, 403);
     assert.equal((await removeKeys()).status, 200);
     assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 1);

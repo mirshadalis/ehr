@@ -7,6 +7,7 @@ import type { EIP1193Provider } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { OwnerRecords } from '../../lib/owner-records';
 import type { OwnerRecord } from '../../lib/owner-records';
+import { PatientRecords } from './patient-records';
 import { DoctorAccess } from './doctor-access';
 import styles from './records.module.css';
 
@@ -32,6 +33,7 @@ type AccessHistory = {
 export default function RecordsPage() {
   const [client, setClient] = useState<OwnerRecords>();
   const [address, setAddress] = useState<string>();
+  const [doctor, setDoctor] = useState(false);
   const [patient, setPatient] = useState(false);
   const [history, setHistory] = useState<AccessHistory>();
   const [needsProfile, setNeedsProfile] = useState(false);
@@ -70,6 +72,7 @@ export default function RecordsPage() {
     const owned = profile ? await recordClient.list() : [];
     setClient(recordClient);
     setAddress(account);
+    setDoctor(profile?.role === 'DOCTOR');
     setPatient(profile?.role === 'PATIENT');
     setNeedsProfile(!profile);
     setRecords(owned);
@@ -109,7 +112,7 @@ export default function RecordsPage() {
         <div><p>Blockchain EHR</p><h1>My records</h1></div>
         {client && <button disabled={busy} onClick={() => void run(async () => {
           await apiJson('/auth/logout', json('POST', {}));
-          setPatient(false); setHistory(undefined);
+          setPatient(false); setDoctor(false); setHistory(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
         })}>Sign out</button>}
       </header>
@@ -144,13 +147,7 @@ export default function RecordsPage() {
             {records.map((record) => <li key={record.id}>
               <div><strong>{record.category}</strong><small>{record.confirmed ? 'Confirmed' : 'Pending'}</small></div>
               <div className={styles.actions}>
-                {record.confirmed ? <button disabled={busy} onClick={() => void run(async () => {
-                  const data = await client.download(record.id);
-                  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-                  const link = document.createElement('a');
-                  link.href = url; link.download = record.id + '.bin'; link.click();
-                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                })}>Download</button> : <button disabled={busy || submitted.includes(record.id)} onClick={() => void run(async () => {
+                {record.confirmed ? <button disabled={busy} onClick={() => void run(() => client.saveDownload(record.id))}>Download</button> : <button disabled={busy || submitted.includes(record.id)} onClick={() => void run(async () => {
                   await client.anchor(record.ciphertextHash);
                   setSubmitted((items) => [...items, record.id]);
                   setNotice('Hash submitted. Refresh after finality.');
@@ -163,6 +160,7 @@ export default function RecordsPage() {
             </li>)}
           </ul>
         </section>
+        {doctor && <PatientRecords client={client} busy={busy} run={run} notify={setNotice} />}
         {patient && <DoctorAccess client={client} records={records} busy={busy} run={run} notify={setNotice} />}
         {patient && <section className={styles.panel}>
           <div className={styles.heading}>
