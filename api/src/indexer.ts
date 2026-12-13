@@ -13,6 +13,7 @@ const batchSize = 200n;
 
 export async function indexBatch(
   db: Pool, rpc: ChainReader, chainId: number, contract: IndexerContract, finalizedBlock: bigint,
+  blocksPerBatch = batchSize,
 ) {
   const address = contract.address.toLowerCase();
   await db.query(
@@ -33,7 +34,7 @@ export async function indexBatch(
   if (finalizedBlock === lastBlock) return false;
 
   const fromBlock = lastBlock + 1n;
-  const toBlock = finalizedBlock - lastBlock > batchSize ? lastBlock + batchSize : finalizedBlock;
+  const toBlock = finalizedBlock - lastBlock > blocksPerBatch ? lastBlock + blocksPerBatch : finalizedBlock;
   const [logs, endBlock] = await Promise.all([
     rpc.getLogs({ address: contract.address, fromBlock, toBlock }),
     rpc.getBlock({ blockNumber: toBlock }),

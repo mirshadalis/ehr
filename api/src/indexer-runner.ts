@@ -40,6 +40,10 @@ async function run() {
   process.once('SIGINT', () => stop.abort());
   process.once('SIGTERM', () => stop.abort());
   const singleRun = argv.includes('--once');
+  const batchSize = env.INDEXER_BLOCKS_PER_BATCH === undefined ? undefined : BigInt(env.INDEXER_BLOCKS_PER_BATCH);
+  if (batchSize !== undefined && (batchSize < 1n || batchSize > 10_000n)) {
+    throw new Error('INDEXER_BLOCKS_PER_BATCH must be between 1 and 10000');
+  }
   try {
     do {
       try {
@@ -49,7 +53,7 @@ async function run() {
           moved = false;
           for (const contract of contracts) {
             if (stop.signal.aborted) break;
-            if (await indexBatch(db, rpc, baseSepolia.id, contract, finalized.number)) moved = true;
+            if (await indexBatch(db, rpc, baseSepolia.id, contract, finalized.number, batchSize)) moved = true;
           }
         } while (moved && !stop.signal.aborted);
         if (storage && !stop.signal.aborted) {

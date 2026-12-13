@@ -24,6 +24,8 @@ Open [My records](http://127.0.0.1:3000/records) with the API, web app, and inde
 
 To index finalized Base Sepolia contract events, configure `BASE_SEPOLIA_RPC_URL`, apply the migrations, and run `npm run build -w api` followed by `npm run indexer -w api`. Append `-- --once` to catch up and exit. PostgreSQL stores the checkpoints across restarts. Run `npm run test:indexer -w api` to check restart and duplicate handling.
 
+The indexer defaults to 200 blocks per log request. If your RPC supports larger ranges, set `INDEXER_BLOCKS_PER_BATCH` to speed up historical catch-up. After 24 hours of indexed chain time, the worker hides unanchored uploads and retries outstanding unpins when Pinata is configured.
+
 If Docker runs inside Ubuntu on WSL, run the Compose commands from the repository directory in Ubuntu. Prefix them with `sudo` if your Ubuntu account needs it to access Docker.
 
 Start each app in its own terminal at the repository root.
