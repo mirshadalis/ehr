@@ -41,7 +41,7 @@ npm run build
 docker compose exec -T postgres psql -U ehr -d ehr -c "SELECT 1"
 ```
 
-The SQL check uses the default local database name and user from `.env.example`. The API and web starter apps can run without PostgreSQL. Use `docker compose stop postgres` when finished to stop the database and keep its data.
+The SQL check uses the default local database name and user from `.env.example`. The API uses PostgreSQL for sessions, records, and indexed events. Use `docker compose stop postgres` when finished to stop the database and keep its data.
 
 ## Hosted service credentials
 
@@ -58,3 +58,28 @@ A wallet signature over the versioned encryption message derives the record-encr
 Run `npm run test:crypto -w web` for the synthetic record round trip and tamper checks. Run `npm run test:storage -w api` for the ciphertext transport test. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.
 
 Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.
+
+
+## Appointments, samples, and status
+
+From [My records](http://127.0.0.1:3000/records), approved doctors can publish 30-minute slots and set an escrow fee. Patients select a slot and pay from their wallet on Base Sepolia. The API verifies booking hashes against finalized escrow logs, and the appointment list follows finalized status changes. The deployed contract prevents double-booking a slot ID. The browser uses one deterministic slot ID per half-hour start. Direct contract callers can publish distinct IDs at overlapping times.
+
+Patients can use **Load sample data** to encrypt and save one seven-day sample per wallet. Open **Analyze saved sample** after its anchor finalizes. The sample contains daily steps and sleep totals plus the first available heart-rate reading of each hour, extracted from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit). Run the following command with the extracted April 12–May 12 directory to regenerate sample records.
+
+```sh
+python scripts/fitbit-samples.py /path/to/extracted/csvs /path/to/output
+```
+
+[Service status](http://127.0.0.1:3000/status) reports database, Base Sepolia RPC, Pinata API access, and indexer lag. The Pinata check uses file-list permission and reports API access. The live storage test checks the dedicated gateway.
+
+An administrator needs an active `ADMIN` profile provisioned by the database operator to view the admin reports. The same wallet needs the deployed registry's admin role to approve or suspend doctors and resolve escrow disputes. The web app requests signatures from the connected wallet. Finalized approvals and suspensions update doctor profiles on the next indexer pass.
+
+## API container
+
+Build the image from the repository root.
+
+```sh
+docker build -t ehr-api:local .
+```
+
+Apply Prisma migrations before starting the API. Provide the database URL and other runtime settings as environment variables. In production, set an HTTPS `WEB_ORIGIN` and terminate HTTPS at your hosting platform or proxy. Publish port 3001 for the API and run the indexer from the same image with `node api/dist/indexer-runner.js` as its command. The indexer and API use the same database. The GitHub Actions workflow runs migrations and tests against an isolated PostgreSQL service.
