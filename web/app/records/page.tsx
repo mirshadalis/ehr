@@ -23,9 +23,16 @@ function json(method: string, body: object) {
   return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
 }
 
+type AccessHistory = {
+  grants: { name: 'AccessGranted' | 'AccessRevoked'; doctor: string; expiresAt: string | null; transactionHash: string }[];
+  views: { recordId: string; doctor: string; viewedAt: string }[];
+};
+
 export default function RecordsPage() {
   const [client, setClient] = useState<OwnerRecords>();
   const [address, setAddress] = useState<string>();
+  const [patient, setPatient] = useState(false);
+  const [history, setHistory] = useState<AccessHistory>();
   const [needsProfile, setNeedsProfile] = useState(false);
   const [records, setRecords] = useState<OwnerRecord[]>([]);
   const [busy, setBusy] = useState(false);
@@ -62,6 +69,7 @@ export default function RecordsPage() {
     const owned = profile ? await recordClient.list() : [];
     setClient(recordClient);
     setAddress(account);
+    setPatient(profile?.role === 'PATIENT');
     setNeedsProfile(!profile);
     setRecords(owned);
   }
@@ -71,6 +79,7 @@ export default function RecordsPage() {
     const name = new FormData(event.currentTarget).get('name');
     void run(async () => {
       await apiJson('/me', json('PATCH', { role: 'PATIENT', name }));
+      setPatient(true);
       setNeedsProfile(false);
     });
   }
@@ -99,6 +108,7 @@ export default function RecordsPage() {
         <div><p>Blockchain EHR</p><h1>My records</h1></div>
         {client && <button disabled={busy} onClick={() => void run(async () => {
           await apiJson('/auth/logout', json('POST', {}));
+          setPatient(false); setHistory(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
         })}>Sign out</button>}
       </header>
@@ -152,6 +162,30 @@ export default function RecordsPage() {
             </li>)}
           </ul>
         </section>
+        {patient && <section className={styles.panel}>
+          <div className={styles.heading}>
+            <h2>Access history</h2>
+            <button disabled={busy} onClick={() => void run(async () => {
+              setHistory(await apiJson('/access-history'));
+            })}>{history ? 'Refresh history' : 'Show history'}</button>
+          </div>
+          {history && <>
+            <h3>Finalized grants and revocations</h3>
+            {history.grants.length === 0 && <p>No finalized grants or revocations.</p>}
+            <ul className={styles.list}>{history.grants.map((grant, index) =>
+              <li key={grant.transactionHash + index}><div>
+                <strong>{grant.name === 'AccessGranted' ? 'Granted' : 'Revoked'}</strong> <code>{grant.doctor}</code>
+                {grant.expiresAt && <small>Expiry {new Date(Number(grant.expiresAt) * 1000).toLocaleString()}</small>}
+              </div></li>)}</ul>
+            <h3>Doctor views</h3>
+            {history.views.length === 0 && <p>No doctor views recorded.</p>}
+            <ul className={styles.list}>{history.views.map((view, index) =>
+              <li key={view.viewedAt + index}><div>
+                <code>{view.doctor}</code> viewed record <code>{view.recordId}</code>
+                <small>{new Date(view.viewedAt).toLocaleString()}</small>
+              </div></li>)}</ul>
+          </>}
+        </section>}
       </>}
     </main>
   );
