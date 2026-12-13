@@ -1,0 +1,42 @@
+# Blockchain EHR
+
+A Base Sepolia demo for patient-controlled access to encrypted health records. The initial workspace contains a NestJS API, a Next.js web app, and Hardhat 3 configuration. Use synthetic data only.
+
+## Local setup
+
+Install Node.js 24 LTS with npm, and Docker with Compose v2 for PostgreSQL. From the repository root, run:
+
+```sh
+npm ci
+```
+
+Copy `.env.example` to `.env` with `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell. Start the local database:
+
+```sh
+docker compose up -d --wait postgres
+```
+
+If Docker runs inside Ubuntu on WSL, run the Compose commands from the repository directory in Ubuntu. Prefix them with `sudo` if your Ubuntu account needs it to access Docker.
+
+Start each app in its own terminal at the repository root.
+
+| Command | Expected response |
+| --- | --- |
+| `npm run dev:api` | [API](http://127.0.0.1:3001/) returns `{"service":"ehr-api","status":"ok"}` |
+| `npm run dev:web` | [Web app](http://127.0.0.1:3000/) displays **Blockchain EHR** |
+
+```sh
+npm run lint
+npm run build
+docker compose exec -T postgres psql -U ehr -d ehr -c "SELECT 1"
+```
+
+The SQL check uses the default local database name and user from `.env.example`. The API and web starter apps can run without PostgreSQL. Use `docker compose stop postgres` when finished to stop the database and keep its data.
+
+## Hosted service credentials
+
+For later phases, create a development project in [Neon](https://neon.com/), an API token in [Pinata](https://pinata.cloud/), and a Base Sepolia endpoint with your RPC provider. Store those values in your local `.env`. Create a separate throwaway wallet for deployments and fund it only with Base Sepolia test ETH. Supply `BASE_SEPOLIA_RPC_URL` and `DEPLOYER_PRIVATE_KEY` in the environment when using the Hardhat `baseSepolia` network.
+
+## Known limits
+
+Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.

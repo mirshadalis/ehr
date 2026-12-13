@@ -1,0 +1,12 @@
+/EHR_PROJECT.md
+node_modules/
+.env*
+!.env.example
+*.pem
+*.key
+.next/
+dist/
+/contracts/artifacts/
+/contracts/cache/
+coverage/
+*.tsbuildinfo

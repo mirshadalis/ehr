@@ -1,0 +1,26 @@
+{
+  "name": "blockchain-ehr",
+  "private": true,
+  "workspaces": [
+    "contracts",
+    "api",
+    "web"
+  ],
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "build": "npm run build --workspaces",
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "eslint-config-next": "16.5.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.50.0",
+    "@types/node": "^24.0.0"
+  }
+}
