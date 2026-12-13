@@ -8,7 +8,8 @@ type ChainReader = {
   getLogs(input: { address: Address; fromBlock: bigint; toBlock: bigint }): Promise<Log[]>;
 };
 type Checkpoint = { last_block: string; last_block_hash: string | null };
-const batchSize = 500n;
+// The public Base Sepolia RPC caps eth_getLogs queries at 200 blocks.
+const batchSize = 200n;
 
 export async function indexBatch(
   db: Pool, rpc: ChainReader, chainId: number, contract: IndexerContract, finalizedBlock: bigint,
