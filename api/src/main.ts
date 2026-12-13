@@ -30,7 +30,7 @@ async function bootstrap() {
     .addCookieAuth(sessionCookie, { type: 'apiKey' }, sessionCookie)
     .build();
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, openApi));
-  await app.listen(Number(process.env.API_PORT ?? 3001), '127.0.0.1');
+  await app.listen(Number(process.env.API_PORT ?? 3001), process.env.API_HOST ?? '127.0.0.1');
 }
 
 void bootstrap();
