@@ -5,6 +5,8 @@ import {EHRRegistry} from "../contracts/EHRRegistry.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 interface Vm {
+    function warp(uint256 timestamp) external;
+    function expectEmit(bool topic1, bool topic2, bool topic3, bool data, address emitter) external;
     function prank(address caller) external;
     function expectRevert(bytes calldata reason) external;
 }
@@ -27,6 +29,47 @@ contract EHRRegistryTest {
         require(!registry.hasAccess(address(this), DOCTOR));
         vm.expectRevert(abi.encodeWithSelector(EHRRegistry.InvalidDoctorStatus.selector));
         registry.grantAccess(DOCTOR, type(uint64).max);
+    }
+
+    function testGrantIsScopedToSigningPatientAndSelectedDoctor() public {
+        address otherPatient = address(0xB01);
+        address otherDoctor = address(0xD02);
+        vm.prank(otherPatient);
+        registry.registerPatient();
+        vm.prank(otherDoctor);
+        registry.applyDoctor();
+        registry.verifyDoctor(otherDoctor);
+        registry.verifyDoctor(DOCTOR);
+
+        uint64 expiry = uint64(block.timestamp + 1 days);
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit EHRRegistry.AccessGranted(otherPatient, DOCTOR, expiry);
+        vm.prank(otherPatient);
+        registry.grantAccess(DOCTOR, expiry);
+        require(registry.hasAccess(otherPatient, DOCTOR));
+        require(!registry.hasAccess(otherPatient, otherDoctor));
+        require(!registry.hasAccess(address(this), DOCTOR));
+    }
+
+    function testUnregisteredCallerCannotGrant() public {
+        registry.verifyDoctor(DOCTOR);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.PatientRequired.selector));
+        vm.prank(address(0xB01));
+        registry.grantAccess(DOCTOR, type(uint64).max);
+    }
+
+    function testGrantAcceptsOnlyFutureExpiryAndEndsAtExactTimestamp() public {
+        registry.verifyDoctor(DOCTOR);
+        vm.warp(100);
+        registry.grantAccess(DOCTOR, 102);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.InvalidExpiry.selector));
+        registry.grantAccess(DOCTOR, 99);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.InvalidExpiry.selector));
+        registry.grantAccess(DOCTOR, 100);
+        vm.warp(101);
+        require(registry.hasAccess(address(this), DOCTOR));
+        vm.warp(102);
+        require(!registry.hasAccess(address(this), DOCTOR));
     }
 
     function testApplicantCannotVerifyOrSuspend() public {
