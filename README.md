@@ -78,6 +78,8 @@ A wallet signature over the versioned encryption message derives the record-encr
 
 Run `npm run test:crypto -w web` for the synthetic record round trip and tamper checks. Run `npm run test:storage -w api` for the ciphertext transport test. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.
 
+For the finalized API round trip, run `npm run test:records:live` with the local PostgreSQL database, Base Sepolia RPC, and Pinata configured. Use a disposable `DEPLOYER_PRIVATE_KEY` registered as a patient with its encryption key already published. The command spends testnet gas to anchor one synthetic record, waits for finality, downloads and decrypts through the API, and removes the fixture. Its on-chain digest remains visible.
+
 Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.
 
 

@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "build": "npm run build --workspaces",
     "dev:api": "npm run dev -w api",
-    "dev:web": "npm run dev -w web"
+    "dev:web": "npm run dev -w web",
+    "test:records:live": "npm run build -w api && node --env-file=.env scripts/live-record-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
