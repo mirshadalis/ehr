@@ -49,6 +49,9 @@ test('live synthetic Pinata round trip', { skip: env.EHR_LIVE_PINATA !== '1' }, 
   try {
     const ciphertext = await storage.download(pin.cid, record.ciphertextHash);
     assert.deepEqual(await decryptRecord(context, { ...record, ciphertext }, recordKey), sample);
+    const tampered = Uint8Array.from(ciphertext);
+    tampered[0] ^= 1;
+    await assert.rejects(decryptRecord(context, { ...record, ciphertext: tampered }, recordKey), /hash mismatch/);
   } finally {
     await storage.unpin(pin.id);
     recordKey.fill(0);
