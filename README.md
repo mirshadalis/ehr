@@ -45,6 +45,8 @@ For later phases, create a development project in [Neon](https://neon.com/), an 
 
 ## Known limits
 
+The owner records API accepts encrypted uploads at `POST /records` with multipart fields `file`, `id` (the UUID used during encryption), `category`, `ciphertextHash`, `iv`, `wrappedKey`, `keyIv`, and `ephemeralPublicKey`. After upload, the owner submits `addRecord(owner, ciphertextHash)` to the registry. The list shows pending records and the download endpoint opens once the indexer sees a finalized matching event. Delete hides the record and removes wrapped keys before unpinning. Repeat the delete request if storage was temporarily unavailable.
+
 A wallet signature over the versioned encryption message derives the record-encryption identity. Treat that signature as a secret. A wallet that produces a different signature for the same message may lose access to existing wrapped keys.
 
 Run `npm run test:crypto -w web` for the synthetic record round trip and tamper checks. Run `npm run test:storage -w api` for the ciphertext transport test. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.

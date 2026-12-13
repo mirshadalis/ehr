@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { env, execPath } from 'node:process';
 import { setTimeout } from 'node:timers/promises';
 import { test } from 'node:test';
@@ -17,6 +17,7 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
   const db = new Pool({ connectionString: env.DATABASE_URL });
   const wallet = privateKeyToAccount(generatePrivateKey());
   const patient = privateKeyToAccount(generatePrivateKey());
+  const recordId = randomUUID();
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -91,6 +92,23 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     assert.equal(patientProfile.status, 200);
     assert.equal((await patientProfile.json()).status, 'ACTIVE');
     assert.equal((await profile({ wallet: wallet.address, name: 'Other wallet' }, patientCookie)).status, 403);
+    assert.equal((await fetch(api + '/records')).status, 401);
+    assert.equal((await fetch(api + '/records', { headers: { cookie: sessionCookie } })).status, 403);
+    await db.query(
+      'INSERT INTO records (id, owner_wallet, category, ciphertext_hash, iv) VALUES ($1, $2, $3, $4, $5)',
+      [recordId, patient.address.toLowerCase(), 'synthetic', '0x' + '1'.repeat(64), '0x' + '2'.repeat(24)],
+    );
+    await db.query(
+      'INSERT INTO record_keys (record_id, recipient, wrapped_key, ephemeral_public_key, iv) VALUES ($1, $2, $3, $4, $5)',
+      [recordId, patient.address.toLowerCase(), '0x' + '3'.repeat(96), '0x' + '4'.repeat(64), '0x' + '5'.repeat(24)],
+    );
+    const ownerHeaders = { cookie: patientCookie, origin };
+    const list = await fetch(api + '/records', { headers: ownerHeaders });
+    assert.equal(list.status, 200);
+    assert.equal((await list.json())[0].confirmed, false);
+    assert.equal((await fetch(api + '/records/' + recordId, { headers: ownerHeaders })).status, 404);
+    assert.equal((await fetch(api + '/records/' + recordId, { method: 'DELETE', headers: ownerHeaders })).status, 200);
+    assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 0);
     const digest = createHash('sha256').update(sessionCookie.slice('ehr_session='.length)).digest('hex');
     const stored = () => db.query('SELECT 1 FROM "auth_sessions" WHERE "digest" = $1', [digest]);
     assert.equal((await stored()).rowCount, 1);
@@ -106,6 +124,7 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     server.kill();
     const wallets = [wallet.address.toLowerCase(), patient.address.toLowerCase()];
     try {
+      await db.query('DELETE FROM records WHERE id = $1', [recordId]);
       await db.query('DELETE FROM "users" WHERE wallet = ANY($1::text[])', [wallets]);
       await db.query('DELETE FROM "auth_sessions" WHERE wallet = ANY($1::text[])', [wallets]);
       await db.query('DELETE FROM "auth_challenges" WHERE wallet = ANY($1::text[])', [wallets]);
