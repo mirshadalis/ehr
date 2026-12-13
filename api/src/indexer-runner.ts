@@ -7,6 +7,8 @@ import type { Abi } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { indexBatch } from './indexer.js';
 import type { IndexerContract } from './indexer.js';
+import { PinataStorage } from './pinata.js';
+import { cleanExpiredRecords } from './record-cleanup.js';
 
 const { env, argv } = process;
 const abiDirectory = new URL('../../contracts/abi/', import.meta.url);
@@ -31,6 +33,9 @@ async function run() {
   }
 
   const db = new Pool({ connectionString: env.DATABASE_URL });
+  const storage = env.PINATA_JWT && env.PINATA_GATEWAY_URL
+    ? new PinataStorage(env.PINATA_JWT, env.PINATA_GATEWAY_URL)
+    : undefined;
   const stop = new AbortController();
   process.once('SIGINT', () => stop.abort());
   process.once('SIGTERM', () => stop.abort());
@@ -47,6 +52,13 @@ async function run() {
             if (await indexBatch(db, rpc, baseSepolia.id, contract, finalized.number)) moved = true;
           }
         } while (moved && !stop.signal.aborted);
+        if (storage && !stop.signal.aborted) {
+          const failures = await cleanExpiredRecords(
+            db, storage, baseSepolia.id, contracts[0].address.toLowerCase(), finalized.number,
+            new Date(Number(finalized.timestamp) * 1000),
+          );
+          if (failures) console.error('Record cleanup will retry ' + failures + ' failed unpin operations.');
+        }
       } catch {
         if (singleRun) throw new Error('Indexer pass failed. Check chain access, migrations and checkpoint consistency.');
         console.error('Indexer pass failed. Retrying from the last committed checkpoint.');

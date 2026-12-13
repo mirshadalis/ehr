@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { indexBatch } from '../dist/indexer.js';
+import { cleanExpiredRecords } from '../dist/record-cleanup.js';
 
 test('finalized event ingestion resumes from PostgreSQL and deduplicates competing workers', async () => {
   const db = new Pool({ connectionString: env.DATABASE_URL });
@@ -56,5 +58,53 @@ test('finalized event ingestion resumes from PostgreSQL and deduplicates competi
     } finally {
       await restarted.end();
     }
+  }
+});
+
+test('expiry waits for indexing and preserves anchored records', async () => {
+  const db = new Pool({ connectionString: env.DATABASE_URL });
+  const client = await db.connect();
+  const chainId = 31338;
+  const wallet = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const registry = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const expired = randomUUID();
+  const anchored = randomUUID();
+  const pin = randomUUID();
+  const pendingHash = '0x' + '3'.repeat(64);
+  const confirmedHash = '0x' + '4'.repeat(64);
+  const iv = '0x' + '5'.repeat(24);
+  const read = async (id) => (await client.query('SELECT deleted_at, pin_id FROM records WHERE id = $1', [id])).rows[0];
+  const indexedAt = new Date();
+  const clean = (storage) => cleanExpiredRecords(client, storage, chainId, registry, 12n, indexedAt);
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO records(id,owner_wallet,author_wallet,category,ciphertext_hash,iv,pin_id,created_at)
+       VALUES ($1,$2,$2,'test',$3,$4,$5,now()-interval '25 hours'),
+              ($6,$2,$2,'test',$7,$4,NULL,now()-interval '25 hours')`,
+      [expired, wallet, pendingHash, iv, pin, anchored, confirmedHash],
+    );
+    await client.query(
+      'INSERT INTO record_keys VALUES ($1,$2,$3,$4,$5)',
+      [expired, wallet, '0x' + '6'.repeat(96), '0x' + '7'.repeat(64), iv],
+    );
+    await clean({ unpin: async () => undefined });
+    assert.equal((await read(expired)).deleted_at, null);
+    await client.query('INSERT INTO indexer_state(chain_id,contract,last_block) VALUES ($1,$2,12)', [chainId, registry]);
+    await client.query(
+      `INSERT INTO chain_events VALUES ($1,$2,11,$3,$4,0,'RecordAdded',$5)`,
+      [chainId, registry, pendingHash, confirmedHash, { patient: wallet, author: wallet, ciphertextHash: confirmedHash }],
+    );
+    await clean({ unpin: async (id) => { if (id === pin) throw Error('Temporary failure'); } });
+    assert.ok((await read(expired)).deleted_at);
+    assert.equal((await read(expired)).pin_id, pin);
+    assert.equal((await read(anchored)).deleted_at, null);
+    assert.equal((await client.query('SELECT 1 FROM record_keys WHERE record_id = $1', [expired])).rowCount, 0);
+    await clean({ unpin: async () => undefined });
+    assert.equal((await read(expired)).pin_id, null);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+    await db.end();
   }
 });
