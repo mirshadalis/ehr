@@ -82,7 +82,9 @@ export function SampleVitals({ address, client, records, busy, run, notify, upda
         setDays(decode(await client.download(sample.id)));
       })}>Analyze saved sample</button>}
     </div>
-    {days && <div className={styles.table}>
+    {days && <>
+      <SampleTrends days={days} />
+      <div className={styles.table}>
       <table>
         <caption>Daily sample readings. The resting estimate averages the three lowest readings when available.</caption>
         <thead><tr><th>Date</th><th>Steps</th><th>Sleep (min)</th><th>Mean BPM</th><th>Min BPM</th><th>Max BPM</th><th>Resting estimate</th></tr></thead>
@@ -94,6 +96,30 @@ export function SampleVitals({ address, client, records, busy, run, notify, upda
             <td>{values.length >= 3 ? average(values.slice(0, 3)).toFixed(1) : '—'}</td></tr>;
         })}</tbody>
       </table>
-    </div>}
+      </div>
+    </>}
   </section>;
+}
+
+
+function SampleTrends({ days }: { days: Day[] }) {
+  const series = [
+    { key: 'steps', label: 'Daily steps', unit: 'steps' },
+    { key: 'sleepMinutes', label: 'Sleep duration', unit: 'minutes' },
+  ] as const;
+  return <div className={styles.trends}>{series.map(({ key, label, unit }) => {
+    const max = Math.max(1, ...days.map((day) => day[key] ?? 0));
+    return <section key={key}>
+      <h3>{label}</h3>
+      <ul className={styles.trendList}>{days.map((day) => {
+        const value = day[key];
+        return <li key={day.date}><time dateTime={day.date}>{day.date.slice(5)}</time>
+          {value === undefined ? <span>No reading</span> : <>
+            <meter aria-label={day.date + ' ' + label.toLowerCase()} min={0} max={max} value={value} />
+            <span>{value} {unit}</span>
+          </>}
+        </li>;
+      })}</ul>
+    </section>;
+  })}</div>;
 }

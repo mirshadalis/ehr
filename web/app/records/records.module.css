@@ -19,3 +19,8 @@
 .table table { border-collapse: collapse; width: 100%; }
 .table caption { text-align: left; margin-bottom: 10px; }
 .table th, .table td { border-bottom: 1px solid #cedbd7; padding: 8px; text-align: left; }
+
+.trends { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.trendList { list-style: none; padding: 0; margin: 0; font-size: .875rem; }
+.trendList li { display: grid; grid-template-columns: 3rem minmax(2rem, 1fr) auto; gap: 8px; align-items: center; }
+.trendList meter { width: 100%; }
