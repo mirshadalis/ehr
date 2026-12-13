@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && hardhat build"
+    "build": "tsc --noEmit && hardhat build",
+    "test": "hardhat test solidity"
   },
   "devDependencies": {
     "hardhat": "3.25.0"
