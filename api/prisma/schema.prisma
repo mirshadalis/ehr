@@ -26,3 +26,21 @@ model User {
 
   @@map("users")
 }
+
+model AuthChallenge {
+  digest    String   @id
+  wallet    String   @db.VarChar(42)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("auth_challenges")
+}
+
+model AuthSession {
+  digest    String   @id
+  wallet    String   @db.VarChar(42)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}

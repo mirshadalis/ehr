@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { env, execPath } from 'node:process';
+import { setTimeout } from 'node:timers/promises';
+import { test } from 'node:test';
+import { Pool } from 'pg';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+
+test('wallet challenges expire, are single-use, and are bound to the browser and SIWE fields', async () => {
+  const origin = 'http://127.0.0.1:3000';
+  const api = 'http://127.0.0.1:33001';
+  const server = spawn(execPath, ['dist/main.js'], {
+    env: { ...env, NODE_ENV: 'test', WEB_ORIGIN: origin, API_PORT: '33001' },
+    stdio: 'ignore',
+  });
+  const db = new Pool({ connectionString: env.DATABASE_URL });
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if ((await fetch(api)).ok) break;
+      } catch {
+        if (attempt >= 30 || server.exitCode !== null) throw new Error('API did not start');
+      }
+      await setTimeout(100);
+    }
+
+    const wallet = privateKeyToAccount(generatePrivateKey());
+    async function nonce() {
+      const response = await fetch(api + '/auth/nonce?wallet=' + wallet.address);
+      assert.equal(response.status, 200);
+      const { message } = await response.json();
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return { message, cookie: response.headers.getSetCookie()[0].split(';')[0] };
+    }
+
+    async function verify(cookie, message, requestOrigin = origin, signer = wallet) {
+      const signature = await signer.signMessage({ message });
+      return fetch(api + '/auth/verify', {
+        method: 'POST',
+        headers: { origin: requestOrigin, cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ message, signature }),
+      });
+    }
+
+    const { message, cookie } = await nonce();
+    assert.equal((await verify('', message)).status, 401);
+    assert.equal((await verify(cookie, message, 'http://other.invalid')).status, 403);
+    assert.equal((await verify(cookie, message.replace('Chain ID: 84532', 'Chain ID: 1'))).status, 401);
+    assert.equal((await verify(cookie, message.replace('127.0.0.1:3000', 'other.invalid'))).status, 401);
+    assert.equal((await verify(cookie, message, origin, privateKeyToAccount(generatePrivateKey()))).status, 401);
+
+    const attempts = await Promise.all([verify(cookie, message), verify(cookie, message)]);
+    assert.deepEqual(attempts.map((response) => response.status).sort(), [201, 401]);
+    const success = attempts.find((response) => response.ok);
+    assert.equal((await success.json()).wallet, wallet.address.toLowerCase());
+    const sessionHeader = success.headers.getSetCookie().find((header) => header.startsWith('ehr_session='));
+    assert.match(sessionHeader, /HttpOnly/i);
+    const sessionCookie = sessionHeader.split(';')[0];
+    const digest = createHash('sha256').update(sessionCookie.slice('ehr_session='.length)).digest('hex');
+    const stored = () => db.query('SELECT 1 FROM "auth_sessions" WHERE "digest" = $1', [digest]);
+    assert.equal((await stored()).rowCount, 1);
+    const logout = await fetch(api + '/auth/logout', { method: 'POST', headers: { origin, cookie: sessionCookie } });
+    assert.equal(logout.status, 201);
+    assert.equal((await stored()).rowCount, 0);
+
+    const expired = await nonce();
+    await db.query('UPDATE "auth_challenges" SET "expires_at" = now() WHERE wallet = $1', [wallet.address.toLowerCase()]);
+    assert.equal((await verify(expired.cookie, expired.message)).status, 401);
+  } finally {
+    server.kill();
+    await db.end();
+  }
+});

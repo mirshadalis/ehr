@@ -5,16 +5,22 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../.env dist/main.js",
-    "dev": "npm run build && npm start"
+    "dev": "npm run build && npm start",
+    "test:auth": "npm run build && node --env-file-if-exists=../.env --test test/auth.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
+    "@nestjs/throttler": "^6.8.0",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.0"
+    "rxjs": "^7.8.0",
+    "viem": "^2.58.13"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/pg": "^8.23.1",
     "prisma": "^7.10.1"
   }
 }
