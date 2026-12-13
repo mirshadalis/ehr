@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   BadGatewayException, BadRequestException, Body, ConflictException, Controller, Delete,
-  Get, Header, Module, NotFoundException, Param, ParseUUIDPipe, Post, Req,
+  ForbiddenException, Get, Header, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
   ServiceUnavailableException, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -12,10 +12,35 @@ import { Database } from './database.js';
 import { PinataStorage } from './pinata.js';
 import type { Pin } from './pinata.js';
 import { readFileSync } from 'node:fs';
+import { createPublicClient, http, parseAbi } from 'viem';
+import type { Address } from 'viem';
+import { baseSepolia } from 'viem/chains';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
 const maxCiphertext = 10 * 1024 * 1024 + 16;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const accessAbi = parseAbi(['function hasAccess(address patient, address doctor) view returns (bool)']);
+
+async function hasLiveGrant(owner: string, doctor: string) {
+  const url = process.env.BASE_SEPOLIA_RPC_URL;
+  if (!url) throw new ServiceUnavailableException('Record authorization is unavailable');
+  const client = createPublicClient({ chain: baseSepolia, transport: http(url, { timeout: 5000, retryCount: 0 }) });
+  let allowed: boolean;
+  try {
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Unexpected chain');
+    allowed = await client.readContract({
+      address: deployment.EHRRegistry, abi: accessAbi, functionName: 'hasAccess',
+      args: [owner as Address, doctor as Address], blockTag: 'latest',
+    });
+  } catch {
+    throw new ServiceUnavailableException('Record authorization is unavailable');
+  }
+  return allowed;
+}
+
+async function requireLiveGrant(owner: string, doctor: string) {
+  if (!await hasLiveGrant(owner, doctor)) throw new ForbiddenException('No active record grant');
+}
 
 function storage() {
   const jwt = process.env.PINATA_JWT;
@@ -34,7 +59,7 @@ function hex(value: unknown, length: number) {
 const anchorSql = `
   SELECT e.tx_hash FROM chain_events e
   WHERE e.chain_id = $2 AND e.contract = $3 AND e.name = 'RecordAdded'
-  AND lower(e.data->>'patient') = r.owner_wallet AND lower(e.data->>'author') = r.owner_wallet
+  AND lower(e.data->>'patient') = r.owner_wallet AND lower(e.data->>'author') = r.author_wallet
   AND e.data->>'ciphertextHash' = r.ciphertext_hash
   ORDER BY e.block_number, e.log_index LIMIT 1`;
 
@@ -48,7 +73,7 @@ class RecordsController {
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', {
-    limits: { fileSize: maxCiphertext + 1, files: 1, fields: 7, fieldSize: 512, parts: 9 },
+    limits: { fileSize: maxCiphertext + 1, files: 1, fields: 11, fieldSize: 512, parts: 13 },
   }))
   async upload(
     @Req() req: Request, @CurrentWallet() wallet: string, @Body() body: Record<string, unknown>,
@@ -66,6 +91,12 @@ class RecordsController {
     const wrappedKey = hex(body.wrappedKey, 48);
     const keyIv = hex(body.keyIv, 12);
     const ephemeralPublicKey = hex(body.ephemeralPublicKey, 32);
+    const owner = body.patient === undefined ? wallet : hex(body.patient, 20);
+    const keys = [[wallet, wrappedKey, ephemeralPublicKey, keyIv]];
+    if (owner !== wallet) {
+      await requireLiveGrant(owner, wallet);
+      keys.push([owner, hex(body.patientWrappedKey, 48), hex(body.patientEphemeralPublicKey, 32), hex(body.patientKeyIv, 12)]);
+    }
     if ('0x' + createHash('sha256').update(file.buffer).digest('hex') !== hash) {
       throw new BadRequestException('Ciphertext hash mismatch');
     }
@@ -75,21 +106,24 @@ class RecordsController {
     try {
       await client.query('BEGIN');
       const inserted = await client.query(
-        `INSERT INTO records (id, owner_wallet, category, ciphertext_hash, iv)
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-        [id, wallet, category, hash, iv],
+        `INSERT INTO records (id, owner_wallet, author_wallet, category, ciphertext_hash, iv)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+        [id, owner, wallet, category, hash, iv],
       );
       if (!inserted.rowCount) throw new ConflictException('Record ID or ciphertext already exists');
-      await client.query(
-        `INSERT INTO record_keys (record_id, recipient, wrapped_key, ephemeral_public_key, iv)
-         VALUES ($1, $2, $3, $4, $5)`, [id, wallet, wrappedKey, ephemeralPublicKey, keyIv],
-      );
+      for (const key of keys) {
+        await client.query(
+          `INSERT INTO record_keys (record_id, recipient, wrapped_key, ephemeral_public_key, iv)
+           VALUES ($1, $2, $3, $4, $5)`, [id, ...key],
+        );
+      }
       try {
         pin = await pinata.upload(file.buffer, hash);
       } catch {
         throw new BadGatewayException('Ciphertext upload failed');
       }
       await client.query('UPDATE records SET pin_id = $2, cid = $3 WHERE id = $1', [id, pin.id, pin.cid]);
+      if (owner !== wallet) await requireLiveGrant(owner, wallet);
       await client.query('COMMIT');
       return { id, ciphertextHash: hash, status: 'pending' };
     } catch (error) {
@@ -107,38 +141,49 @@ class RecordsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  async list(@CurrentWallet() wallet: string) {
+  async list(@CurrentWallet() wallet: string, @Query('patient') patient?: string) {
+    const owner = patient === undefined ? wallet : hex(patient, 20);
+    if (owner !== wallet) await requireLiveGrant(owner, wallet);
     const { rows } = await this.db.query(
       `SELECT r.id, r.category, r.created_at AS "createdAt",
               r.ciphertext_hash AS "ciphertextHash", EXISTS (${anchorSql}) AS confirmed
        FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL
+       AND ($1 = $4 OR (EXISTS (${anchorSql}) AND EXISTS (
+         SELECT 1 FROM record_keys k WHERE k.record_id = r.id AND k.recipient = $4
+       )))
        ORDER BY created_at DESC, id DESC LIMIT 100`,
-      [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase()],
+      [owner, deployment.chainId, deployment.EHRRegistry.toLowerCase(), wallet],
     );
     return rows;
   }
 
   @Get(':id')
   @Header('Cache-Control', 'no-store')
-  async read(@CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string) {
+  async read(
+    @CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string, @Query('patient') patient?: string,
+  ) {
+    const owner = patient === undefined ? wallet : hex(patient, 20);
+    if (owner !== wallet) await requireLiveGrant(owner, wallet);
     const { rows: [record] } = await this.db.query(
-      `SELECT r.category, r.cid, r.iv, r.ciphertext_hash AS "ciphertextHash", anchor.tx_hash AS "transactionHash",
+      `SELECT r.category, r.cid, r.iv, r.author_wallet AS author, r.ciphertext_hash AS "ciphertextHash", anchor.tx_hash AS "transactionHash",
               k.wrapped_key AS "wrappedKey", k.ephemeral_public_key AS "ephemeralPublicKey", k.iv AS "keyIv"
        FROM records r JOIN record_keys k ON k.record_id = r.id AND k.recipient = $1
        JOIN LATERAL (${anchorSql}) anchor ON true
-       WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL AND r.id = $4`,
-      [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase(), id],
+       WHERE r.owner_wallet = $5 AND r.deleted_at IS NULL AND r.id = $4`,
+      [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase(), id, owner],
     );
     if (!record) throw new NotFoundException('Record unavailable');
     const pinata = storage();
+    let ciphertext: Buffer;
     try {
-      const ciphertext = await pinata.download(record.cid, record.ciphertextHash);
-      const { category, iv, ciphertextHash, transactionHash, wrappedKey, ephemeralPublicKey, keyIv } = record;
-      return { id, category, iv, ciphertextHash, transactionHash, ciphertext: ciphertext.toString('base64'),
-        key: { wrappedKey, ephemeralPublicKey, iv: keyIv } };
+      ciphertext = await pinata.download(record.cid, record.ciphertextHash);
     } catch {
       throw new BadGatewayException('Ciphertext download failed');
     }
+    if (owner !== wallet) await requireLiveGrant(owner, wallet);
+    const { category, iv, author, ciphertextHash, transactionHash, wrappedKey, ephemeralPublicKey, keyIv } = record;
+    return { id, category, iv, author, ciphertextHash, transactionHash, ciphertext: ciphertext.toString('base64'),
+      key: { wrappedKey, ephemeralPublicKey, iv: keyIv } };
   }
 
   @Delete(':id')
@@ -163,6 +208,48 @@ class RecordsController {
       }
       await this.db.query('UPDATE records SET pin_id = NULL, cid = NULL WHERE id = $1', [id]);
     }
+    return { deleted: true };
+  }
+
+  @Post(':id/keys/:recipient')
+  async shareKey(
+    @Req() req: Request, @CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string,
+    @Param('recipient') recipientInput: string, @Body() key: Record<string, unknown>,
+  ) {
+    requireOrigin(req);
+    const recipient = hex(recipientInput, 20);
+    if (recipient === wallet) throw new BadRequestException('A separate recipient is required');
+    const wrappedKey = hex(key?.wrappedKey, 48);
+    const ephemeral = hex(key?.ephemeralPublicKey, 32);
+    const iv = hex(key?.iv, 12);
+    await requireLiveGrant(wallet, recipient);
+    const result = await this.db.query(
+      `WITH active_record AS (
+         SELECT r.id FROM records r
+         WHERE r.id = $1 AND r.owner_wallet = $2 AND r.deleted_at IS NULL FOR UPDATE
+       )
+       INSERT INTO record_keys (record_id, recipient, wrapped_key, ephemeral_public_key, iv)
+       SELECT id, $3, $4, $5, $6 FROM active_record
+       ON CONFLICT (record_id, recipient) DO UPDATE SET wrapped_key = EXCLUDED.wrapped_key,
+         ephemeral_public_key = EXCLUDED.ephemeral_public_key, iv = EXCLUDED.iv`,
+      [id, wallet, recipient, wrappedKey, ephemeral, iv],
+    );
+    if (!result.rowCount) throw new NotFoundException('Record unavailable');
+    return { shared: true };
+  }
+
+  @Delete('keys/:recipient')
+  async removeRecipientKeys(
+    @Req() req: Request, @CurrentWallet() wallet: string, @Param('recipient') recipientInput: string,
+  ) {
+    requireOrigin(req);
+    const recipient = hex(recipientInput, 20);
+    if (recipient === wallet) throw new BadRequestException('A separate recipient is required');
+    if (await hasLiveGrant(wallet, recipient)) throw new ConflictException('Revoke the on-chain grant first');
+    await this.db.query(
+      `DELETE FROM record_keys k USING records r
+       WHERE r.id = k.record_id AND r.owner_wallet = $1 AND k.recipient = $2`, [wallet, recipient],
+    );
     return { deleted: true };
   }
 }

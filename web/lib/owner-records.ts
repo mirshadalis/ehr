@@ -3,13 +3,14 @@ import type { Address, EIP1193Provider, Hex } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { decryptRecord, encryptRecord, maxPlaintextBytes, unwrapRecordKey, wrapRecordKey } from './record-crypto';
 import type { WrappedKey } from './record-crypto';
-import { chainClient, registry, unlockWalletKey } from './wallet-encryption';
+import { chainClient, readRecipientKey, registry, unlockWalletKey } from './wallet-encryption';
 
 export type OwnerRecord = {
   id: string; category: string; createdAt: string; ciphertextHash: Hex; confirmed: boolean;
 };
 type Download = {
-  id: string; category: string; ciphertext: string; ciphertextHash: Hex; transactionHash: Hex; iv: Hex; key: WrappedKey;
+  id: string; category: string; ciphertext: string; ciphertextHash: Hex; transactionHash: Hex;
+  iv: Hex; key: WrappedKey; author: Address;
 };
 
 export class OwnerRecords {
@@ -23,11 +24,11 @@ export class OwnerRecords {
     return response;
   }
 
-  async upload(file: File, category: string) {
+  async upload(file: File, category: string, patient: Address = this.account) {
     if (file.size > maxPlaintextBytes) throw new Error('Record exceeds 10 MiB');
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(category)) throw new Error('Invalid category');
     const id = crypto.randomUUID();
-    const context = { patient: this.account, recordId: id };
+    const context = { patient, recordId: id };
     const identity = await unlockWalletKey(this.provider, this.account);
     try {
       const { record, recordKey } = await encryptRecord(context, new Uint8Array(await file.arrayBuffer()));
@@ -39,8 +40,16 @@ export class OwnerRecords {
           id, category, ciphertextHash: record.ciphertextHash, iv: record.iv,
           wrappedKey: key.wrappedKey, ephemeralPublicKey: key.ephemeralPublicKey, keyIv: key.iv,
         })) form.set(name, value);
+        if (!isAddressEqual(patient, this.account)) {
+          const patientKey = await readRecipientKey(this.provider, patient);
+          const wrapped = await wrapRecordKey(context, recordKey, patientKey);
+          form.set('patient', patient);
+          form.set('patientWrappedKey', wrapped.wrappedKey);
+          form.set('patientEphemeralPublicKey', wrapped.ephemeralPublicKey);
+          form.set('patientKeyIv', wrapped.iv);
+        }
         await this.request('', { method: 'POST', body: form });
-        return { id, ciphertextHash: record.ciphertextHash };
+        return { id, patient, ciphertextHash: record.ciphertextHash };
       } finally {
         recordKey.fill(0);
       }
@@ -49,42 +58,47 @@ export class OwnerRecords {
     }
   }
 
-  async anchor(ciphertextHash: Hex) {
+  async anchor(ciphertextHash: Hex, patient: Address = this.account) {
     const client = chainClient(this.provider);
     if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
     const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
     const registered = await client.readContract({
       ...registry, functionName: 'registeredPatient', args: [this.account],
     });
-    if (!registered) {
+    if (isAddressEqual(patient, this.account) && !registered) {
       const registration = await signer.writeContract({ ...registry, functionName: 'registerPatient' });
       if ((await client.waitForTransactionReceipt({ hash: registration })).status !== 'success') {
         throw new Error('On-chain registration failed');
       }
     }
     const hash = await signer.writeContract({
-      ...registry, functionName: 'addRecord', args: [this.account, ciphertextHash],
+      ...registry, functionName: 'addRecord', args: [patient, ciphertextHash],
     });
     if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Record anchoring failed');
     return hash;
   }
 
-  async list(): Promise<OwnerRecord[]> {
-    return (await this.request()).json();
+  async list(patient?: Address): Promise<OwnerRecord[]> {
+    return (await this.request(patient ? '?patient=' + patient : '')).json();
   }
 
-  async download(id: string) {
-    const record: Download = await (await this.request('/' + encodeURIComponent(id))).json();
+  private async verifiedRecord(id: string, patient: Address) {
+    const record: Download = await (await this.request('/' + encodeURIComponent(id) + '?patient=' + patient)).json();
     if (record.id !== id) throw new Error('Record ID mismatch');
     const client = chainClient(this.provider);
     if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
     const receipt = await client.getTransactionReceipt({ hash: record.transactionHash });
     const logs = parseEventLogs({ abi: registry.abi, eventName: 'RecordAdded', logs: receipt.logs });
     if (receipt.status !== 'success' || !logs.some(({ address, args }) =>
-      isAddressEqual(address, registry.address) && isAddressEqual(args.patient, this.account) &&
-      isAddressEqual(args.author, this.account) && args.ciphertextHash === record.ciphertextHash
+      isAddressEqual(address, registry.address) && isAddressEqual(args.patient, patient) &&
+      isAddressEqual(args.author, record.author) && args.ciphertextHash === record.ciphertextHash
     )) throw new Error('Record does not match a registry event');
-    const context = { patient: this.account, recordId: id };
+    return record;
+  }
+
+  async download(id: string, patient: Address = this.account) {
+    const record = await this.verifiedRecord(id, patient);
+    const context = { patient, recordId: id };
     const identity = await unlockWalletKey(this.provider, this.account);
     try {
       const key = await unwrapRecordKey(context, record.key, identity.privateKey);
@@ -100,6 +114,49 @@ export class OwnerRecords {
     } finally {
       identity.privateKey.fill(0);
     }
+  }
+
+  async shareKey(id: string, doctor: Address) {
+    const record = await this.verifiedRecord(id, this.account);
+    const context = { patient: this.account, recordId: id };
+    const recipient = await readRecipientKey(this.provider, doctor);
+    const identity = await unlockWalletKey(this.provider, this.account);
+    try {
+      const key = await unwrapRecordKey(context, record.key, identity.privateKey);
+      try {
+        const wrapped = await wrapRecordKey(context, key, recipient);
+        await this.request('/' + encodeURIComponent(id) + '/keys/' + doctor, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wrapped),
+        });
+      } finally {
+        key.fill(0);
+      }
+    } finally {
+      identity.privateKey.fill(0);
+    }
+  }
+
+  async grant(doctor: Address, expiresAt: bigint) {
+    const client = chainClient(this.provider);
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
+    const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    const hash = await signer.writeContract({ ...registry, functionName: 'grantAccess', args: [doctor, expiresAt] });
+    if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Grant failed');
+    return hash;
+  }
+
+  async revoke(doctor: Address) {
+    const client = chainClient(this.provider);
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
+    const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    const hash = await signer.writeContract({ ...registry, functionName: 'revokeAccess', args: [doctor] });
+    if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Revocation failed');
+    await this.removeSharedKeys(doctor);
+    return hash;
+  }
+
+  async removeSharedKeys(doctor: Address) {
+    await this.request('/keys/' + doctor, { method: 'DELETE' });
   }
 
   async remove(id: string) {

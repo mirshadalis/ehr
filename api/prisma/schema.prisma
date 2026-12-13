@@ -74,6 +74,7 @@ model IndexerState {
 model Record {
   id String @id @db.Uuid
   ownerWallet String @map("owner_wallet") @db.VarChar(42)
+  authorWallet String @map("author_wallet") @db.VarChar(42)
   category String @db.VarChar(64)
   ciphertextHash String @map("ciphertext_hash") @db.VarChar(66)
   iv String @db.VarChar(26)

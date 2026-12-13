@@ -12,6 +12,8 @@ export const registry = {
     'function registeredPatient(address wallet) view returns (bool)',
     'function registerPatient()',
     'function addRecord(address patient, bytes32 ciphertextHash)',
+    'function grantAccess(address doctor, uint64 expiresAt)',
+    'function revokeAccess(address doctor)',
     'event RecordAdded(address indexed patient, address indexed author, bytes32 ciphertextHash)',
   ]),
 };
