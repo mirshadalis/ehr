@@ -20,6 +20,30 @@ contract EHRRegistryTest {
         registry.applyDoctor();
     }
 
+    function testWalletPublishesAndUpdatesOnlyItsOwnEncryptionKey() public {
+        bytes32 first = keccak256("test key one");
+        bytes32 second = keccak256("test key two");
+        require(registry.encryptionKeys(DOCTOR) == bytes32(0));
+        vm.expectEmit(true, false, false, true, address(registry));
+        emit EHRRegistry.EncryptionKeySet(DOCTOR, first);
+        vm.prank(DOCTOR);
+        registry.setEncryptionKey(first);
+        registry.setEncryptionKey(second);
+        require(registry.encryptionKeys(DOCTOR) == first);
+        vm.prank(DOCTOR);
+        registry.setEncryptionKey(keccak256("updated test key"));
+        require(registry.encryptionKeys(DOCTOR) == keccak256("updated test key"));
+        require(registry.encryptionKeys(address(this)) == second);
+    }
+
+    function testEmptyKeyCannotErasePublishedKey() public {
+        bytes32 key = keccak256("test key");
+        registry.setEncryptionKey(key);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.EmptyEncryptionKey.selector));
+        registry.setEncryptionKey(bytes32(0));
+        require(registry.encryptionKeys(address(this)) == key);
+    }
+
     function testPendingDoctorCannotReceiveGrant() public {
         require(!registry.hasAccess(address(this), DOCTOR));
         vm.expectRevert(abi.encodeWithSelector(EHRRegistry.InvalidDoctorStatus.selector));

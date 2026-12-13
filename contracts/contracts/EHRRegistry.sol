@@ -15,10 +15,12 @@ contract EHRRegistry is AccessControl {
 
     mapping(address => DoctorStatus) public doctorStatus;
     mapping(address => bool) public registeredPatient;
+    mapping(address => bytes32) public encryptionKeys;
     mapping(address => uint64) private verificationRound;
     mapping(address => mapping(address => Grant)) private grants;
 
     event PatientRegistered(address indexed patient);
+    event EncryptionKeySet(address indexed wallet, bytes32 publicKey);
     event DoctorApplied(address indexed doctor);
     event DoctorVerified(address indexed doctor);
     event DoctorSuspended(address indexed doctor);
@@ -26,6 +28,7 @@ contract EHRRegistry is AccessControl {
     event AccessRevoked(address indexed patient, address indexed doctor);
 
     error InvalidDoctorStatus();
+    error EmptyEncryptionKey();
     error PatientAlreadyRegistered();
     error PatientRequired();
     error InvalidExpiry();
@@ -39,6 +42,12 @@ contract EHRRegistry is AccessControl {
         if (registeredPatient[msg.sender]) revert PatientAlreadyRegistered();
         registeredPatient[msg.sender] = true;
         emit PatientRegistered(msg.sender);
+    }
+
+    function setEncryptionKey(bytes32 publicKey) external {
+        if (publicKey == bytes32(0)) revert EmptyEncryptionKey();
+        encryptionKeys[msg.sender] = publicKey;
+        emit EncryptionKeySet(msg.sender, publicKey);
     }
 
     function applyDoctor() external {
