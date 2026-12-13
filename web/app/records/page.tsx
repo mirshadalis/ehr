@@ -8,6 +8,7 @@ import { baseSepolia } from 'viem/chains';
 import { OwnerRecords } from '../../lib/owner-records';
 import type { OwnerRecord } from '../../lib/owner-records';
 import { AppointmentWallet } from '../../lib/appointment-wallet';
+import { SampleVitals } from './sample-vitals';
 import { AdminReports } from './admin-reports';
 import { Appointments } from './appointments';
 import { PatientRecords } from './patient-records';
@@ -198,6 +199,9 @@ export default function RecordsPage() {
             </li>)}
           </ul>
         </section>
+        {patient && address && <SampleVitals address={getAddress(address)} client={client} records={records} busy={busy}
+          run={run} notify={setNotice} updateRecords={async () => setRecords(await client.list())}
+          markSubmitted={(id) => setSubmitted((items) => [...items, id])} />}
         {appointmentWallet && (patient || doctor) && <Appointments wallet={appointmentWallet} doctor={doctor} busy={busy} run={run} notify={setNotice} />}
         {doctor && <PatientRecords client={client} busy={busy} run={run} notify={setNotice} />}
         {patient && <DoctorAccess client={client} records={records} busy={busy} run={run} notify={setNotice} />}

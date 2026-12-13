@@ -20,14 +20,13 @@ export class OwnerRecords {
     const response = await fetch(new URL('/records' + path, this.api), {
       ...init, credentials: 'include', cache: 'no-store',
     });
-    if (!response.ok) throw new Error('Records request failed (' + response.status + ')');
+    if (!response.ok) throw new Error('Records request failed (' + response.status + ')', { cause: response.status });
     return response;
   }
 
-  async upload(file: File, category: string, patient: Address = this.account) {
+  async upload(file: File, category: string, patient: Address = this.account, id = crypto.randomUUID().toString()) {
     if (file.size > maxPlaintextBytes) throw new Error('Record exceeds 10 MiB');
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(category)) throw new Error('Invalid category');
-    const id = crypto.randomUUID();
     const context = { patient, recordId: id };
     const identity = await unlockWalletKey(this.provider, this.account);
     try {

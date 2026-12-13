@@ -14,3 +14,8 @@
 .list li { border-top: 1px solid #cedbd7; padding: 12px 0; }
 .list small { display: block; margin-top: 4px; }
 .page code { overflow-wrap: anywhere; }
+
+.table { overflow-x: auto; margin-top: 16px; }
+.table table { border-collapse: collapse; width: 100%; }
+.table caption { text-align: left; margin-bottom: 10px; }
+.table th, .table td { border-bottom: 1px solid #cedbd7; padding: 8px; text-align: left; }

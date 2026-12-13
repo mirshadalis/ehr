@@ -165,6 +165,8 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     upload.set('file', new Blob([record.ciphertext]), 'record.bin');
     const uploaded = await fetch(api + '/records', { method: 'POST', headers: ownerHeaders, body: upload });
     assert.equal(uploaded.status, 201);
+    const duplicate = await fetch(api + '/records', { method: 'POST', headers: ownerHeaders, body: upload });
+    assert.equal(duplicate.status, 409);
     assert.equal((await fetch(api + '/access-history')).status, 401);
     const history = await fetch(api + '/access-history', { headers: ownerHeaders });
     assert.equal(history.status, 200);
