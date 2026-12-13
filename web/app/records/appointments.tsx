@@ -47,7 +47,7 @@ export function Appointments({ wallet, doctor, busy, run, notify }: {
           notify('Slot publication mined.');
         })}>Publish 30-minute slot</button>
       </>}
-      {!doctor && <label>Doctor wallet <input value={doctorInput} onChange={(event) => {
+      {!doctor && <label>Doctor wallet <input list="approved-doctors" value={doctorInput} onChange={(event) => {
         setDoctorInput(event.target.value);
         setSlots(undefined);
         setShownDoctor(undefined);

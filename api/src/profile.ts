@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthModule, CurrentWallet, requireOrigin, SessionGuard, sessionCookie } from './auth.js';
+import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
 import { Database } from './database.js';
 
 const fields = 'wallet, role, name, status, public_key AS "publicKey", registration_number AS "registrationNumber"';
@@ -94,5 +94,21 @@ class ProfileController {
   }
 }
 
-@Module({ imports: [AuthModule], controllers: [ProfileController] })
+@Controller('doctors')
+@UseGuards(SessionGuard, RolesGuard)
+@RequireRoles('PATIENT', 'DOCTOR')
+class DoctorDirectoryController {
+  constructor(private readonly db: Database) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async list() {
+    const { rows } = await this.db.query(
+      "SELECT wallet, name FROM users WHERE role = 'DOCTOR' AND status = 'ACTIVE' ORDER BY name, wallet LIMIT 100",
+    );
+    return rows;
+  }
+}
+
+@Module({ imports: [AuthModule], controllers: [ProfileController, DoctorDirectoryController] })
 export class ProfileModule {}

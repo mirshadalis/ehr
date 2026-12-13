@@ -177,6 +177,10 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await list.json())[0].confirmed, false);
     assert.equal((await fetch(api + '/records/' + recordId, { headers: ownerHeaders })).status, 404);
     await db.query('UPDATE users SET status = $1 WHERE wallet = $2', ['ACTIVE', wallet.address.toLowerCase()]);
+    const directory = await fetch(api + '/doctors', { headers: ownerHeaders });
+    assert.equal(directory.status, 200);
+    assert.deepEqual((await directory.json()).find((entry) => entry.wallet === wallet.address.toLowerCase()),
+      { wallet: wallet.address.toLowerCase(), name: 'Updated doctor' });
     const patients = await fetch(api + '/doctor/patients', { headers: { cookie: sessionCookie } });
     assert.equal(patients.status, 200);
     assert.deepEqual(await patients.json(), { patients: [], nextCursor: null });

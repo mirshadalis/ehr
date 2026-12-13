@@ -49,6 +49,7 @@ export default function RecordsPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
+  const [directory, setDirectory] = useState<{ wallet: string; name: string }[]>();
   const [submitted, setSubmitted] = useState<string[]>([]);
 
   async function run(operation: () => Promise<void>) {
@@ -129,7 +130,7 @@ export default function RecordsPage() {
         <div><p>Blockchain EHR</p><h1>My records</h1></div>
         {client && <button disabled={busy} onClick={() => void run(async () => {
           await apiJson('/auth/logout', json('POST', {}));
-          setRole(undefined); setStatus(undefined); setHistory(undefined);
+          setRole(undefined); setStatus(undefined); setHistory(undefined); setDirectory(undefined);
           setAppointmentWallet(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
         })}>Sign out</button>}
@@ -204,6 +205,20 @@ export default function RecordsPage() {
           markSubmitted={(id) => setSubmitted((items) => [...items, id])} />}
         {appointmentWallet && (patient || doctor) && <Appointments wallet={appointmentWallet} doctor={doctor} busy={busy} run={run} notify={setNotice} />}
         {doctor && <PatientRecords client={client} busy={busy} run={run} notify={setNotice} />}
+        {patient && <section className={styles.panel}>
+          <div className={styles.heading}>
+            <h2>Verified doctors</h2>
+            <button disabled={busy} onClick={() => void run(async () => setDirectory(await apiJson('/doctors')))}>
+              {directory ? 'Refresh directory' : 'Load directory'}
+            </button>
+          </div>
+          {directory?.length === 0 && <p>No approved doctors found.</p>}
+          {directory && <datalist id="approved-doctors">
+            {directory.map((entry) => <option key={entry.wallet} value={entry.wallet}>{entry.name}</option>)}
+          </datalist>}
+          {directory && <ul className={styles.list}>{directory.map((entry) =>
+            <li key={entry.wallet}><strong>{entry.name}</strong><code>{entry.wallet}</code></li>)}</ul>}
+        </section>}
         {patient && <DoctorAccess client={client} records={records} busy={busy} run={run} notify={setNotice} />}
         {patient && <section className={styles.panel}>
           <div className={styles.heading}>

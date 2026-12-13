@@ -27,7 +27,7 @@ export function DoctorAccess({ client, records, busy, run, notify }: Props) {
   return <section className={styles.panel}>
     <h2>Doctor access</h2>
     <fieldset disabled={busy} className={styles.controls}>
-      <label>Doctor wallet <input value={wallet} onChange={(event) => setWallet(event.target.value)} /></label>
+      <label>Doctor wallet <input list="approved-doctors" value={wallet} onChange={(event) => setWallet(event.target.value)} /></label>
       <label>Access expires (local time) <input type="datetime-local" value={expiry}
         onChange={(event) => setExpiry(event.target.value)} /></label>
       <label>Record to share <select value={recordId} onChange={(event) => setRecordId(event.target.value)}>
