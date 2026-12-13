@@ -1,0 +1,28 @@
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+model User {
+  id        String     @id @default(uuid()) @db.Uuid
+  wallet    String     @unique @db.VarChar(42)
+  role      UserRole
+  name      String?
+  publicKey String?    @map("public_key")
+  status    UserStatus
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  @@map("users")
+}
