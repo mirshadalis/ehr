@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, Header, Injectable,
-  Module, OnModuleDestroy, Post, Query, Req, Res, UnauthorizedException, UseGuards,
+  Module, Post, Query, Req, Res, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { Pool } from 'pg';
 import { getAddress, isHex, recoverMessageAddress } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
+import { Database, DatabaseModule } from './database.js';
 
 const nonceTtl = 5 * 60 * 1000;
 const sessionTtl = 24 * 60 * 60 * 1000;
@@ -38,16 +38,18 @@ export function webOrigin() {
 }
 
 @Injectable()
-class WalletAuth implements OnModuleDestroy {
-  private readonly db: Pool;
+export class WalletAuth {
+  constructor(private readonly db: Database) {}
 
-  constructor() {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-    this.db = new Pool({ connectionString: process.env.DATABASE_URL });
-  }
-
-  async onModuleDestroy() {
-    await this.db.end();
+  async requireWallet(req: Request) {
+    const session = getCookie(req, sessionCookie);
+    if (!session) throw new UnauthorizedException('Sign in to continue');
+    const { rows } = await this.db.query<{ wallet: string }>(
+      'SELECT wallet FROM "auth_sessions" WHERE digest = $1 AND expires_at > statement_timestamp()',
+      [digest(session)],
+    );
+    if (!rows[0]) throw new UnauthorizedException('Invalid or expired session');
+    return rows[0].wallet;
   }
 
   async challenge(wallet: unknown) {
@@ -117,10 +119,6 @@ class AuthController {
     return { httpOnly: true, sameSite: 'lax' as const, secure: webOrigin().protocol === 'https:', path: '/' };
   }
 
-  private requireOrigin(req: Request) {
-    if (req.headers.origin !== webOrigin().origin) throw new ForbiddenException('Invalid request origin');
-  }
-
   @Get('nonce')
   @Header('Cache-Control', 'no-store')
   async nonce(@Query('wallet') wallet: unknown, @Res({ passthrough: true }) res: Response) {
@@ -132,7 +130,7 @@ class AuthController {
   @Post('verify')
   @Header('Cache-Control', 'no-store')
   async verify(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: unknown) {
-    this.requireOrigin(req);
+    requireOrigin(req);
     const binding = getCookie(req, challengeCookie);
     if (!binding) throw new UnauthorizedException('Missing sign-in challenge');
     const { session, wallet } = await this.auth.verify(binding, body, getCookie(req, sessionCookie));
@@ -144,7 +142,7 @@ class AuthController {
   @Post('logout')
   @Header('Cache-Control', 'no-store')
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    this.requireOrigin(req);
+    requireOrigin(req);
     const session = getCookie(req, sessionCookie);
     if (session) await this.auth.logout(session);
     res.clearCookie(sessionCookie, this.cookies());
@@ -152,9 +150,14 @@ class AuthController {
   }
 }
 
+export function requireOrigin(req: Request) {
+  if (req.headers.origin !== webOrigin().origin) throw new ForbiddenException('Invalid request origin');
+}
+
 @Module({
-  imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }])],
+  imports: [DatabaseModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }])],
   controllers: [AuthController],
   providers: [WalletAuth],
+  exports: [WalletAuth],
 })
 export class AuthModule {}

@@ -15,6 +15,8 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     stdio: 'ignore',
   });
   const db = new Pool({ connectionString: env.DATABASE_URL });
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  const patient = privateKeyToAccount(generatePrivateKey());
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -25,9 +27,8 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
       await setTimeout(100);
     }
 
-    const wallet = privateKeyToAccount(generatePrivateKey());
-    async function nonce() {
-      const response = await fetch(api + '/auth/nonce?wallet=' + wallet.address);
+    async function nonce(account = wallet) {
+      const response = await fetch(api + '/auth/nonce?wallet=' + account.address);
       assert.equal(response.status, 200);
       const { message } = await response.json();
       assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -57,18 +58,52 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
     const sessionHeader = success.headers.getSetCookie().find((header) => header.startsWith('ehr_session='));
     assert.match(sessionHeader, /HttpOnly/i);
     const sessionCookie = sessionHeader.split(';')[0];
+    const profile = (body, cookie = sessionCookie) => fetch(api + '/me', {
+      method: 'PATCH',
+      headers: { origin, cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await fetch(api + '/me')).status, 401);
+    const firstRead = await fetch(api + '/me', { headers: { cookie: sessionCookie } });
+    assert.equal((await firstRead.json()).profile, null);
+    assert.equal((await profile({ role: 'ADMIN', name: 'Admin' })).status, 403);
+    assert.equal((await profile({ role: 'DOCTOR', name: 'Doctor', status: 'ACTIVE' })).status, 403);
+    assert.equal((await profile({ role: 'DOCTOR', name: 'Doctor' })).status, 400);
+    const doctorProfile = await profile({ role: 'DOCTOR', name: 'Doctor', registrationNumber: 'REG-123' });
+    assert.equal(doctorProfile.status, 200);
+    assert.equal((await doctorProfile.json()).status, 'PENDING');
+    assert.equal((await profile({ role: 'PATIENT', name: 'Changed' })).status, 409);
+    assert.equal((await profile({ name: 'Updated doctor' })).status, 200);
+    const updated = await fetch(api + '/me', { headers: { cookie: sessionCookie } });
+    assert.equal((await updated.json()).profile.name, 'Updated doctor');
+
+    const patientNonce = await nonce(patient);
+    const patientLogin = await verify(patientNonce.cookie, patientNonce.message, origin, patient);
+    const patientCookie = patientLogin.headers.getSetCookie().find((header) => header.startsWith('ehr_session=')).split(';')[0];
+    const patientProfile = await profile({ role: 'PATIENT', name: 'Patient' }, patientCookie);
+    assert.equal(patientProfile.status, 200);
+    assert.equal((await patientProfile.json()).status, 'ACTIVE');
+    assert.equal((await profile({ wallet: wallet.address, name: 'Other wallet' }, patientCookie)).status, 403);
     const digest = createHash('sha256').update(sessionCookie.slice('ehr_session='.length)).digest('hex');
     const stored = () => db.query('SELECT 1 FROM "auth_sessions" WHERE "digest" = $1', [digest]);
     assert.equal((await stored()).rowCount, 1);
     const logout = await fetch(api + '/auth/logout', { method: 'POST', headers: { origin, cookie: sessionCookie } });
     assert.equal(logout.status, 201);
     assert.equal((await stored()).rowCount, 0);
+    assert.equal((await fetch(api + '/me', { headers: { cookie: sessionCookie } })).status, 401);
 
     const expired = await nonce();
     await db.query('UPDATE "auth_challenges" SET "expires_at" = now() WHERE wallet = $1', [wallet.address.toLowerCase()]);
     assert.equal((await verify(expired.cookie, expired.message)).status, 401);
   } finally {
     server.kill();
-    await db.end();
+    const wallets = [wallet.address.toLowerCase(), patient.address.toLowerCase()];
+    try {
+      await db.query('DELETE FROM "users" WHERE wallet = ANY($1::text[])', [wallets]);
+      await db.query('DELETE FROM "auth_sessions" WHERE wallet = ANY($1::text[])', [wallets]);
+      await db.query('DELETE FROM "auth_challenges" WHERE wallet = ANY($1::text[])', [wallets]);
+    } finally {
+      await db.end();
+    }
   }
 });

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AuthModule, webOrigin } from './auth.js';
+import { ProfileModule } from './profile.js';
 
 @Controller()
 class AppController {
@@ -11,7 +12,7 @@ class AppController {
   }
 }
 
-@Module({ imports: [AuthModule], controllers: [AppController] })
+@Module({ imports: [AuthModule, ProfileModule], controllers: [AppController] })
 class AppModule {}
 
 async function bootstrap() {
