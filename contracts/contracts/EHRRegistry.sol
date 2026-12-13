@@ -26,6 +26,7 @@ contract EHRRegistry is AccessControl {
     event DoctorSuspended(address indexed doctor);
     event AccessGranted(address indexed patient, address indexed doctor, uint64 expiresAt);
     event AccessRevoked(address indexed patient, address indexed doctor);
+    event RecordAdded(address indexed patient, address indexed author, bytes32 ciphertextHash);
 
     error InvalidDoctorStatus();
     error EmptyEncryptionKey();
@@ -33,6 +34,7 @@ contract EHRRegistry is AccessControl {
     error PatientRequired();
     error InvalidExpiry();
     error GrantNotFound();
+    error RecordAccessDenied();
 
     constructor() {
         _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
@@ -100,7 +102,13 @@ contract EHRRegistry is AccessControl {
         emit AccessRevoked(msg.sender, doctor);
     }
 
-    function hasAccess(address patient, address doctor) external view returns (bool) {
+    function addRecord(address patient, bytes32 ciphertextHash) external {
+        if (!registeredPatient[patient]) revert PatientRequired();
+        if (msg.sender != patient && !hasAccess(patient, msg.sender)) revert RecordAccessDenied();
+        emit RecordAdded(patient, msg.sender, ciphertextHash);
+    }
+
+    function hasAccess(address patient, address doctor) public view returns (bool) {
         Grant memory grant = grants[patient][doctor];
         return hasRole(DOCTOR_ROLE, doctor)
             && grant.expiresAt > block.timestamp

@@ -44,6 +44,52 @@ contract EHRRegistryTest {
         require(registry.encryptionKeys(address(this)) == key);
     }
 
+    function testPatientAndGrantedDoctorCanAnchorCiphertextHash() public {
+        bytes32 digest = sha256("synthetic ciphertext");
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit EHRRegistry.RecordAdded(address(this), address(this), digest);
+        registry.addRecord(address(this), digest);
+        registry.verifyDoctor(DOCTOR);
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit EHRRegistry.RecordAdded(address(this), DOCTOR, digest);
+        vm.prank(DOCTOR);
+        registry.addRecord(address(this), digest);
+    }
+
+    function expectDoctorWriteDenied(address patient) private {
+        bytes32 digest = sha256("synthetic ciphertext");
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.RecordAccessDenied.selector));
+        vm.prank(DOCTOR);
+        registry.addRecord(patient, digest);
+    }
+
+    function testDoctorRecordWriteChecksPatientAndLiveGrant() public {
+        address otherPatient = address(0xB01);
+        vm.prank(otherPatient);
+        registry.registerPatient();
+        registry.verifyDoctor(DOCTOR);
+        expectDoctorWriteDenied(address(this));
+        uint64 expiry = uint64(block.timestamp + 1 days);
+        registry.grantAccess(DOCTOR, expiry);
+        expectDoctorWriteDenied(otherPatient);
+        vm.warp(expiry);
+        expectDoctorWriteDenied(address(this));
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        registry.revokeAccess(DOCTOR);
+        expectDoctorWriteDenied(address(this));
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        registry.suspendDoctor(DOCTOR);
+        expectDoctorWriteDenied(address(this));
+    }
+
+    function testRecordRequiresRegisteredPatient() public {
+        bytes32 digest = sha256("synthetic ciphertext");
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.PatientRequired.selector));
+        vm.prank(DOCTOR);
+        registry.addRecord(DOCTOR, digest);
+    }
+
     function testPendingDoctorCannotReceiveGrant() public {
         require(!registry.hasAccess(address(this), DOCTOR));
         vm.expectRevert(abi.encodeWithSelector(EHRRegistry.InvalidDoctorStatus.selector));
