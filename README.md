@@ -87,7 +87,7 @@ Recipients can retain files they already downloaded. Chain history is permanent.
 
 From [My records](http://127.0.0.1:3000/records), approved doctors can publish 30-minute slots and set an escrow fee. Patients select a slot and pay from their wallet on Base Sepolia. The API verifies booking hashes against finalized escrow logs, and the appointment list follows finalized status changes. The deployed contract prevents double-booking a slot ID. The browser uses one deterministic slot ID per half-hour start. Direct contract callers can publish distinct IDs at overlapping times.
 
-Patients can use **Load sample data** to encrypt and save one seven-day sample per wallet. Open **Analyze saved sample** after its anchor finalizes. The sample contains daily steps and sleep totals plus the first available heart-rate reading of each hour, extracted from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit). Run the following command with the extracted April 12â€“May 12 directory to regenerate sample records.
+Patients can use **Load sample data** to encrypt and save one seven-day sample per wallet. Open **Analyze saved sample** after its anchor finalizes. The sample contains daily steps and sleep totals plus the first available heart-rate reading of each hour, extracted from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit). Run the following command with the extracted April 12–May 12 directory to regenerate sample records.
 
 ```sh
 python scripts/fitbit-samples.py /path/to/extracted/csvs /path/to/output
