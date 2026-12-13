@@ -1,0 +1,158 @@
+'use client';
+
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { createWalletClient, custom, getAddress } from 'viem';
+import type { EIP1193Provider } from 'viem';
+import { baseSepolia } from 'viem/chains';
+import { OwnerRecords } from '../../lib/owner-records';
+import type { OwnerRecord } from '../../lib/owner-records';
+import styles from './records.module.css';
+
+const api = process.env.NEXT_PUBLIC_API_ORIGIN ?? 'http://127.0.0.1:3001';
+
+async function apiJson(path: string, init?: RequestInit) {
+  const response = await fetch(new URL(path, api), {
+    ...init, credentials: 'include', cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Request failed (' + response.status + ')');
+  return response.json();
+}
+
+function json(method: string, body: object) {
+  return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
+}
+
+export default function RecordsPage() {
+  const [client, setClient] = useState<OwnerRecords>();
+  const [address, setAddress] = useState<string>();
+  const [needsProfile, setNeedsProfile] = useState(false);
+  const [records, setRecords] = useState<OwnerRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [failure, setFailure] = useState('');
+  const [submitted, setSubmitted] = useState<string[]>([]);
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      await operation();
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message.split('\n')[0] : 'Request failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connect() {
+    const provider = (window as Window & { ethereum?: EIP1193Provider }).ethereum;
+    if (!provider) throw new Error('Open this page in a browser with an Ethereum wallet');
+    const wallet = createWalletClient({ chain: baseSepolia, transport: custom(provider) });
+    const [account] = await wallet.requestAddresses();
+    if (!account) throw new Error('Select a wallet account');
+    if (await wallet.getChainId() !== baseSepolia.id) await wallet.switchChain({ id: baseSepolia.id });
+    const { message } = await apiJson('/auth/nonce?wallet=' + account);
+    const signature = await wallet.signMessage({ account, message });
+    await apiJson('/auth/verify', json('POST', { message, signature }));
+    const { profile } = await apiJson('/me');
+    const recordClient = new OwnerRecords(api, provider, getAddress(account));
+    if (profile && profile.status !== 'ACTIVE') throw new Error('Your profile is awaiting activation');
+    const owned = profile ? await recordClient.list() : [];
+    setClient(recordClient);
+    setAddress(account);
+    setNeedsProfile(!profile);
+    setRecords(owned);
+  }
+
+  function register(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = new FormData(event.currentTarget).get('name');
+    void run(async () => {
+      await apiJson('/me', json('PATCH', { role: 'PATIENT', name }));
+      setNeedsProfile(false);
+    });
+  }
+
+  function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get('file');
+    const category = data.get('category');
+    if (!(file instanceof File) || !file.name || typeof category !== 'string') return;
+    void run(async () => {
+      const uploaded = await client.upload(file, category);
+      form.reset();
+      setRecords(await client.list());
+      await client.anchor(uploaded.ciphertextHash);
+      setSubmitted((items) => [...items, uploaded.id]);
+      setNotice('Hash submitted. Refresh after Base Sepolia finalizes it.');
+    });
+  }
+
+  return (
+    <main className={styles.page}>
+      <header className={styles.heading}>
+        <div><p>Blockchain EHR</p><h1>My records</h1></div>
+        {client && <button disabled={busy} onClick={() => void run(async () => {
+          await apiJson('/auth/logout', json('POST', {}));
+          setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
+        })}>Sign out</button>}
+      </header>
+
+      {failure && <p role="alert" className={styles.failure}>{failure}</p>}
+      <p role="status">{notice || (busy ? 'Working. Check your wallet if a signature is requested.' : '')}</p>
+
+      {!client && <section className={styles.panel}>
+        <p>Connect a Base Sepolia wallet to manage encrypted records. Use synthetic data only.</p>
+        <button disabled={busy} onClick={() => void run(connect)}>Connect wallet</button>
+      </section>}
+
+      {client && needsProfile && <form className={styles.panel} onSubmit={register}>
+        <h2>Create patient profile</h2>
+        <label>Name <input name="name" maxLength={120} required /></label>
+        <button disabled={busy}>Create profile</button>
+      </form>}
+
+      {client && !needsProfile && <>
+        <form className={styles.panel} onSubmit={upload}>
+          <h2>Upload a record</h2>
+          <p>Signed in as <code>{address}</code>. Maximum file size is 10 MiB.</p>
+          <label>Category <input name="category" pattern="[a-zA-Z0-9_\\-]{1,64}" maxLength={64} required /></label>
+          <label>File <input name="file" type="file" required /></label>
+          <button disabled={busy}>Encrypt and upload</button>
+        </form>
+        <section className={styles.panel}>
+          <div className={styles.heading}><h2>Records</h2><button disabled={busy} onClick={() =>
+            void run(async () => setRecords(await client.list()))}>Refresh</button></div>
+          {records.length === 0 && <p>No uploaded records.</p>}
+          <ul className={styles.list}>
+            {records.map((record) => <li key={record.id}>
+              <div><strong>{record.category}</strong><small>{record.confirmed ? 'Confirmed' : 'Pending'}</small></div>
+              <div className={styles.actions}>
+                {record.confirmed ? <button disabled={busy} onClick={() => void run(async () => {
+                  const data = await client.download(record.id);
+                  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+                  const link = document.createElement('a');
+                  link.href = url; link.download = record.id + '.bin'; link.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                })}>Download</button> : <button disabled={busy || submitted.includes(record.id)} onClick={() => void run(async () => {
+                  await client.anchor(record.ciphertextHash);
+                  setSubmitted((items) => [...items, record.id]);
+                  setNotice('Hash submitted. Refresh after finality.');
+                })}>{submitted.includes(record.id) ? 'Awaiting finality' : 'Submit hash'}</button>}
+                <button disabled={busy} onClick={() => {
+                  if (!window.confirm('Delete this record and its wrapped keys?')) return;
+                  void run(async () => { await client.remove(record.id); setRecords(await client.list()); });
+                }}>Delete</button>
+              </div>
+            </li>)}
+          </ul>
+        </section>
+      </>}
+    </main>
+  );
+}

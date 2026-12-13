@@ -20,6 +20,8 @@ Apply the API database migrations with `npm exec -w api -- prisma migrate deploy
 
 With the API running, open [Swagger UI](http://127.0.0.1:3001/docs) or fetch the [OpenAPI JSON](http://127.0.0.1:3001/docs-json).
 
+Open [My records](http://127.0.0.1:3000/records) with the API, web app, and indexer running to try the synthetic owner workflow. Use the same hostname for the web app and API so the session cookie is available. For a custom API origin, set `NEXT_PUBLIC_API_ORIGIN` for the web app.
+
 To index finalized Base Sepolia contract events, configure `BASE_SEPOLIA_RPC_URL`, apply the migrations, and run `npm run build -w api` followed by `npm run indexer -w api`. Append `-- --once` to catch up and exit. PostgreSQL stores the checkpoints across restarts. Run `npm run test:indexer -w api` to check restart and duplicate handling.
 
 If Docker runs inside Ubuntu on WSL, run the Compose commands from the repository directory in Ubuntu. Prefix them with `sudo` if your Ubuntu account needs it to access Docker.
