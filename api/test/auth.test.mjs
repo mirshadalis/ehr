@@ -120,11 +120,19 @@ test('wallet challenges expire, are single-use, and are bound to the browser and
       [recordId, patient.address.toLowerCase(), '0x' + '3'.repeat(96), '0x' + '4'.repeat(64), '0x' + '5'.repeat(24)],
     );
     const ownerHeaders = { cookie: patientCookie, origin };
+    assert.equal((await fetch(api + '/access-history')).status, 401);
+    const history = await fetch(api + '/access-history', { headers: ownerHeaders });
+    assert.equal(history.status, 200);
+    assert.deepEqual(await history.json(), { grants: [], views: [] });
     const list = await fetch(api + '/records', { headers: ownerHeaders });
     assert.equal(list.status, 200);
     assert.equal((await list.json())[0].confirmed, false);
     assert.equal((await fetch(api + '/records/' + recordId, { headers: ownerHeaders })).status, 404);
     await db.query('UPDATE users SET status = $1 WHERE wallet = $2', ['ACTIVE', wallet.address.toLowerCase()]);
+    const patients = await fetch(api + '/doctor/patients', { headers: { cookie: sessionCookie } });
+    assert.equal(patients.status, 200);
+    assert.deepEqual(await patients.json(), { patients: [], nextCursor: null });
+    assert.equal((await fetch(api + '/doctor/patients', { headers: ownerHeaders })).status, 403);
     const doctorRead = () => fetch(api + '/records/' + recordId + '?patient=' + patient.address,
       { headers: { cookie: sessionCookie } });
     assert.equal((await doctorRead()).status, 403);

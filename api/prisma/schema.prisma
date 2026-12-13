@@ -83,6 +83,7 @@ model Record {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
   keys RecordKey[]
+  accessLog RecordAccessLog[]
 
   @@unique([ownerWallet, ciphertextHash])
   @@map("records")
@@ -98,4 +99,16 @@ model RecordKey {
 
   @@id([recordId, recipient])
   @@map("record_keys")
+}
+
+model RecordAccessLog {
+  id BigInt @id @default(autoincrement())
+  recordId String @map("record_id") @db.Uuid
+  ownerWallet String @map("owner_wallet") @db.VarChar(42)
+  doctorWallet String @map("doctor_wallet") @db.VarChar(42)
+  viewedAt DateTime @default(now()) @map("viewed_at") @db.Timestamptz(6)
+  record Record @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([ownerWallet, id], map: "record_access_log_owner_order_idx")
+  @@map("record_access_log")
 }

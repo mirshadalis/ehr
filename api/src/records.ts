@@ -181,6 +181,15 @@ class RecordsController {
       throw new BadGatewayException('Ciphertext download failed');
     }
     if (owner !== wallet) await requireLiveGrant(owner, wallet);
+    if (owner !== wallet) {
+      const logged = await this.db.query(
+        `INSERT INTO record_access_log (record_id, owner_wallet, doctor_wallet)
+         SELECT r.id, r.owner_wallet, $3 FROM records r
+         JOIN record_keys k ON k.record_id = r.id AND k.recipient = $3
+         WHERE r.id = $1 AND r.owner_wallet = $2 AND r.deleted_at IS NULL`, [id, owner, wallet],
+      );
+      if (!logged.rowCount) throw new NotFoundException('Record unavailable');
+    }
     const { category, iv, author, ciphertextHash, transactionHash, wrappedKey, ephemeralPublicKey, keyIv } = record;
     return { id, category, iv, author, ciphertextHash, transactionHash, ciphertext: ciphertext.toString('base64'),
       key: { wrappedKey, ephemeralPublicKey, iv: keyIv } };
@@ -254,8 +263,62 @@ class RecordsController {
   }
 }
 
+@Controller('access-history')
+@UseGuards(SessionGuard, RolesGuard)
+@RequireRoles('PATIENT', 'DOCTOR')
+class AccessHistoryController {
+  constructor(private readonly db: Database) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async list(@CurrentWallet() wallet: string) {
+    const [grants, views] = await Promise.all([
+      this.db.query(
+        `SELECT name, block_number AS "blockNumber", tx_hash AS "transactionHash",
+                data->>'doctor' AS doctor, data->>'expiresAt' AS "expiresAt"
+         FROM chain_events
+         WHERE chain_id = $1 AND contract = $2 AND name IN ('AccessGranted', 'AccessRevoked')
+           AND lower(data->>'patient') = $3
+         ORDER BY block_number DESC, log_index DESC LIMIT 100`,
+        [deployment.chainId, deployment.EHRRegistry.toLowerCase(), wallet],
+      ),
+      this.db.query(
+        `SELECT record_id AS "recordId", doctor_wallet AS doctor, viewed_at AS "viewedAt"
+         FROM record_access_log WHERE owner_wallet = $1 ORDER BY id DESC LIMIT 100`, [wallet],
+      ),
+    ]);
+    return { grants: grants.rows, views: views.rows };
+  }
+}
+
+@Controller('doctor/patients')
+@UseGuards(SessionGuard, RolesGuard)
+@RequireRoles('DOCTOR')
+class DoctorPatientsController {
+  constructor(private readonly db: Database) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async list(@CurrentWallet() doctor: string, @Query('after') after?: string) {
+    const cursor = after === undefined ? '' : hex(after, 20);
+    const { rows } = await this.db.query<{ wallet: string }>(
+      `SELECT DISTINCT lower(data->>'patient') AS wallet FROM chain_events
+       WHERE chain_id = $1 AND contract = $2 AND name = 'AccessGranted'
+         AND lower(data->>'doctor') = $3 AND lower(data->>'patient') > $4
+       ORDER BY wallet LIMIT 26`,
+      [deployment.chainId, deployment.EHRRegistry.toLowerCase(), doctor, cursor],
+    );
+    const page = rows.slice(0, 25);
+    const patients: string[] = [];
+    for (const { wallet } of page) {
+      if (await hasLiveGrant(wallet, doctor)) patients.push(wallet);
+    }
+    return { patients, nextCursor: rows.length > 25 ? page.at(-1)?.wallet : null };
+  }
+}
+
 @Module({
   imports: [AuthModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }])],
-  controllers: [RecordsController],
+  controllers: [RecordsController, AccessHistoryController, DoctorPatientsController],
 })
 export class RecordsModule {}
