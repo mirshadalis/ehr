@@ -26,7 +26,7 @@ function json(method: string, body: object) {
 
 type AccessHistory = {
   grants: { name: 'AccessGranted' | 'AccessRevoked'; doctor: string; expiresAt: string | null; transactionHash: string }[];
-  views: { recordId: string; doctor: string; viewedAt: string }[];
+  views: { recordId: string; doctor: string; doctorName: string | null; viewedAt: string }[];
 };
 
 export default function RecordsPage() {
@@ -183,7 +183,7 @@ export default function RecordsPage() {
             {history.views.length === 0 && <p>No doctor views recorded.</p>}
             <ul className={styles.list}>{history.views.map((view, index) =>
               <li key={view.viewedAt + index}><div>
-                <code>{view.doctor}</code> viewed record <code>{view.recordId}</code>
+                {view.doctorName && <strong>{view.doctorName} </strong>}<code>{view.doctor}</code> viewed record <code>{view.recordId}</code>
                 <small>{new Date(view.viewedAt).toLocaleString()}</small>
               </div></li>)}</ul>
           </>}

@@ -283,8 +283,9 @@ class AccessHistoryController {
         [deployment.chainId, deployment.EHRRegistry.toLowerCase(), wallet],
       ),
       this.db.query(
-        `SELECT record_id AS "recordId", doctor_wallet AS doctor, viewed_at AS "viewedAt"
-         FROM record_access_log WHERE owner_wallet = $1 ORDER BY id DESC LIMIT 100`, [wallet],
+        `SELECT v.record_id AS "recordId", v.doctor_wallet AS doctor, u.name AS "doctorName", v.viewed_at AS "viewedAt"
+         FROM record_access_log v LEFT JOIN users u ON u.wallet = v.doctor_wallet
+         WHERE v.owner_wallet = $1 ORDER BY v.id DESC LIMIT 100`, [wallet],
       ),
     ]);
     return { grants: grants.rows, views: views.rows };

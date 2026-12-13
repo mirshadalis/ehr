@@ -186,7 +186,8 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     const denied = await fetch(api + '/records/' + recordId + '?patient=' + patient.address, { headers: { cookie: otherCookie } });
     assert.equal(denied.status, 403);
     const audit = await (await fetch(api + '/access-history', { headers: ownerHeaders })).json();
-    assert.deepEqual(audit.views.map(({ doctor, recordId }) => [doctor, recordId]), [[wallet.address.toLowerCase(), recordId]]);
+    assert.deepEqual(audit.views.map(({ doctor, doctorName, recordId }) => [doctor, doctorName, recordId]),
+      [[wallet.address.toLowerCase(), 'Updated doctor', recordId]]);
     const removeKeys = () => fetch(api + '/records/keys/' + wallet.address, { method: 'DELETE', headers: ownerHeaders });
     assert.equal((await removeKeys()).status, 409);
     granted = false;
