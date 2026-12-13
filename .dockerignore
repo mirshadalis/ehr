@@ -2,13 +2,16 @@
 !package.json
 !package-lock.json
 !api/
+api/**
 !api/package.json
 !api/tsconfig.json
 !api/src/
 !api/src/**
 !contracts/
+contracts/**
 !contracts/package.json
 !contracts/abi/
 !contracts/abi/**
 !web/
+web/**
 !web/package.json
