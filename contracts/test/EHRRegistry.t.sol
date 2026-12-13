@@ -4,12 +4,7 @@ pragma solidity ^0.8.28;
 import {EHRRegistry} from "../contracts/EHRRegistry.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
-interface Vm {
-    function warp(uint256 timestamp) external;
-    function expectEmit(bool topic1, bool topic2, bool topic3, bool data, address emitter) external;
-    function prank(address caller) external;
-    function expectRevert(bytes calldata reason) external;
-}
+import {Vm} from "./Vm.sol";
 
 contract EHRRegistryTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
