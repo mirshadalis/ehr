@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { createPublicClient, getAddress, http } from 'viem';
 import type { Abi } from 'viem';
 import { baseSepolia } from 'viem/chains';
+import { reconcileDoctorStatuses } from './doctor-status.js';
 import { indexBatch } from './indexer.js';
 import type { IndexerContract } from './indexer.js';
 import { PinataStorage } from './pinata.js';
@@ -56,6 +57,7 @@ async function run() {
             if (await indexBatch(db, rpc, baseSepolia.id, contract, finalized.number, batchSize)) moved = true;
           }
         } while (moved && !stop.signal.aborted);
+        if (!stop.signal.aborted) await reconcileDoctorStatuses(db, baseSepolia.id, contracts[0].address);
         if (storage && !stop.signal.aborted) {
           const failures = await cleanExpiredRecords(
             db, storage, baseSepolia.id, contracts[0].address.toLowerCase(), finalized.number,

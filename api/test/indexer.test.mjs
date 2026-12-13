@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Pool } from 'pg';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { reconcileDoctorStatuses } from '../dist/doctor-status.js';
 import { indexBatch } from '../dist/indexer.js';
 import { cleanExpiredRecords } from '../dist/record-cleanup.js';
 
@@ -106,5 +107,36 @@ test('expiry waits for indexing and preserves anchored records', async () => {
     await client.query('ROLLBACK');
     client.release();
     await db.end();
+  }
+});
+
+test('doctor profiles follow the latest finalized registry status', async () => {
+  const db = new Pool({ connectionString: env.DATABASE_URL });
+  const wallet = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const registry = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const chainId = 31339;
+  async function apply(name, index) {
+    const hash = '0x' + index.toString(16).padStart(64, '0');
+    await db.query(
+      `INSERT INTO chain_events VALUES ($1,$2,1,$3,$3,$4,$5,$6)`,
+      [chainId, registry, hash, index, name, { doctor: wallet }],
+    );
+    await reconcileDoctorStatuses(db, chainId, registry);
+    return (await db.query('SELECT status FROM users WHERE wallet = $1', [wallet])).rows[0].status;
+  }
+  try {
+    await db.query("INSERT INTO users (id, wallet, role, status, updated_at) VALUES ($1, $2, 'DOCTOR', 'PENDING', now())",
+      [randomUUID(), wallet]);
+    assert.equal(await apply('DoctorApplied', 0), 'PENDING');
+    assert.equal(await apply('DoctorVerified', 1), 'ACTIVE');
+    assert.equal(await apply('DoctorSuspended', 2), 'SUSPENDED');
+    assert.equal(await apply('DoctorVerified', 3), 'ACTIVE');
+  } finally {
+    try {
+      await db.query('DELETE FROM chain_events WHERE chain_id = $1 AND contract = $2', [chainId, registry]);
+      await db.query('DELETE FROM users WHERE wallet = $1', [wallet]);
+    } finally {
+      await db.end();
+    }
   }
 });
