@@ -45,4 +45,8 @@ For later phases, create a development project in [Neon](https://neon.com/), an 
 
 ## Known limits
 
+A wallet signature over the versioned encryption message derives the record-encryption identity. Treat that signature as a secret. A wallet that produces a different signature for the same message may lose access to existing wrapped keys.
+
+Run `npm run test:crypto -w web` for the synthetic record round trip and tamper checks. Run `npm run test:storage -w api` for the ciphertext transport test. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.
+
 Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.
