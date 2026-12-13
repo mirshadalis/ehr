@@ -7,6 +7,8 @@ import type { EIP1193Provider } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { OwnerRecords } from '../../lib/owner-records';
 import type { OwnerRecord } from '../../lib/owner-records';
+import { AppointmentWallet } from '../../lib/appointment-wallet';
+import { Appointments } from './appointments';
 import { PatientRecords } from './patient-records';
 import { DoctorAccess } from './doctor-access';
 import styles from './records.module.css';
@@ -31,6 +33,7 @@ type AccessHistory = {
 };
 
 export default function RecordsPage() {
+  const [appointmentWallet, setAppointmentWallet] = useState<AppointmentWallet>();
   const [client, setClient] = useState<OwnerRecords>();
   const [address, setAddress] = useState<string>();
   const [doctor, setDoctor] = useState(false);
@@ -71,6 +74,7 @@ export default function RecordsPage() {
     if (profile && profile.status !== 'ACTIVE') throw new Error('Your profile is awaiting activation');
     const owned = profile ? await recordClient.list() : [];
     setClient(recordClient);
+    setAppointmentWallet(new AppointmentWallet(api, provider, getAddress(account)));
     setAddress(account);
     setDoctor(profile?.role === 'DOCTOR');
     setPatient(profile?.role === 'PATIENT');
@@ -113,6 +117,7 @@ export default function RecordsPage() {
         {client && <button disabled={busy} onClick={() => void run(async () => {
           await apiJson('/auth/logout', json('POST', {}));
           setPatient(false); setDoctor(false); setHistory(undefined);
+          setAppointmentWallet(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
         })}>Sign out</button>}
       </header>
@@ -160,6 +165,7 @@ export default function RecordsPage() {
             </li>)}
           </ul>
         </section>
+        {appointmentWallet && (patient || doctor) && <Appointments wallet={appointmentWallet} doctor={doctor} busy={busy} run={run} notify={setNotice} />}
         {doctor && <PatientRecords client={client} busy={busy} run={run} notify={setNotice} />}
         {patient && <DoctorAccess client={client} records={records} busy={busy} run={run} notify={setNotice} />}
         {patient && <section className={styles.panel}>
