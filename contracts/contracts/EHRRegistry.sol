@@ -23,11 +23,13 @@ contract EHRRegistry is AccessControl {
     event DoctorVerified(address indexed doctor);
     event DoctorSuspended(address indexed doctor);
     event AccessGranted(address indexed patient, address indexed doctor, uint64 expiresAt);
+    event AccessRevoked(address indexed patient, address indexed doctor);
 
     error InvalidDoctorStatus();
     error PatientAlreadyRegistered();
     error PatientRequired();
     error InvalidExpiry();
+    error GrantNotFound();
 
     constructor() {
         _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
@@ -80,6 +82,13 @@ contract EHRRegistry is AccessControl {
         if (expiresAt <= block.timestamp) revert InvalidExpiry();
         grants[msg.sender][doctor] = Grant(expiresAt, verificationRound[doctor]);
         emit AccessGranted(msg.sender, doctor, expiresAt);
+    }
+
+    function revokeAccess(address doctor) external {
+        if (!registeredPatient[msg.sender]) revert PatientRequired();
+        if (grants[msg.sender][doctor].expiresAt == 0) revert GrantNotFound();
+        delete grants[msg.sender][doctor];
+        emit AccessRevoked(msg.sender, doctor);
     }
 
     function hasAccess(address patient, address doctor) external view returns (bool) {

@@ -51,6 +51,52 @@ contract EHRRegistryTest {
         require(!registry.hasAccess(address(this), DOCTOR));
     }
 
+    function testRevokeImmediatelyRemovesOnlyTheSelectedGrant() public {
+        address otherPatient = address(0xB01);
+        address otherDoctor = address(0xD02);
+        vm.prank(otherPatient);
+        registry.registerPatient();
+        vm.prank(otherDoctor);
+        registry.applyDoctor();
+        registry.verifyDoctor(otherDoctor);
+        registry.verifyDoctor(DOCTOR);
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        registry.grantAccess(otherDoctor, type(uint64).max);
+        vm.prank(otherPatient);
+        registry.grantAccess(DOCTOR, type(uint64).max);
+
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit EHRRegistry.AccessRevoked(address(this), DOCTOR);
+        registry.revokeAccess(DOCTOR);
+        require(!registry.hasAccess(address(this), DOCTOR));
+        require(registry.hasAccess(otherPatient, DOCTOR));
+        require(registry.hasAccess(address(this), otherDoctor));
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.GrantNotFound.selector));
+        registry.revokeAccess(DOCTOR);
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        require(registry.hasAccess(address(this), DOCTOR));
+    }
+
+    function testUnregisteredCallerCannotRevoke() public {
+        registry.verifyDoctor(DOCTOR);
+        registry.grantAccess(DOCTOR, type(uint64).max);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.PatientRequired.selector));
+        vm.prank(DOCTOR);
+        registry.revokeAccess(DOCTOR);
+        require(registry.hasAccess(address(this), DOCTOR));
+    }
+
+    function testExpiredGrantCanBeRemovedWhileDoctorIsSuspended() public {
+        registry.verifyDoctor(DOCTOR);
+        uint64 expiry = uint64(block.timestamp + 1 days);
+        registry.grantAccess(DOCTOR, expiry);
+        registry.suspendDoctor(DOCTOR);
+        vm.warp(expiry);
+        registry.revokeAccess(DOCTOR);
+        vm.expectRevert(abi.encodeWithSelector(EHRRegistry.GrantNotFound.selector));
+        registry.revokeAccess(DOCTOR);
+    }
+
     function testUnregisteredCallerCannotGrant() public {
         registry.verifyDoctor(DOCTOR);
         vm.expectRevert(abi.encodeWithSelector(EHRRegistry.PatientRequired.selector));
