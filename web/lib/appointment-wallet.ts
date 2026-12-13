@@ -15,6 +15,7 @@ const escrow = {
     'function cancel(uint256 id)',
     'function claim(uint256 id)',
     'function dispute(uint256 id)',
+    'function resolve(uint256 id, bool payDoctor)',
   ]),
 };
 
@@ -82,6 +83,12 @@ export class AppointmentWallet {
       ...escrow, functionName: 'book', args: [doctor, slot.slotId, BigInt(slot.slotStart)], value: BigInt(slot.amountWei),
     });
     return hash;
+  }
+
+  async resolve(id: string, payDoctor: boolean) {
+    const { client, signer } = await this.signer();
+    const hash = await signer.writeContract({ ...escrow, functionName: 'resolve', args: [BigInt(id), payDoctor] });
+    if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Dispute resolution reverted');
   }
 
   async settle(action: 'complete' | 'cancel' | 'claim' | 'dispute', id: string) {

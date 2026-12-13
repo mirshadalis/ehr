@@ -84,6 +84,26 @@ export class OwnerRecords {
     return hash;
   }
 
+  async applyDoctor() {
+    const client = chainClient(this.provider);
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
+    const status = await client.readContract({ ...registry, functionName: 'doctorStatus', args: [this.account] });
+    if (status !== 0) return;
+    const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    const hash = await signer.writeContract({ ...registry, functionName: 'applyDoctor' });
+    if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Doctor application failed');
+  }
+
+  async reviewDoctor(doctor: Address, approve: boolean) {
+    const client = chainClient(this.provider);
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
+    const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    const hash = await signer.writeContract({
+      ...registry, functionName: approve ? 'verifyDoctor' : 'suspendDoctor', args: [doctor],
+    });
+    if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Doctor review failed');
+  }
+
   async patients(after?: Address): Promise<{ patients: Address[]; nextCursor: Address | null }> {
     const url = new URL('/doctor/patients', this.api);
     if (after) url.searchParams.set('after', after);

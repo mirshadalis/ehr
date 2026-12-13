@@ -252,6 +252,9 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 403);
     await db.query("UPDATE users SET role = 'ADMIN' WHERE wallet = $1", [wallet.address.toLowerCase()]);
     assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 200);
+    const disputes = await fetch(api + '/admin/appointments/disputes', { headers: { cookie: sessionCookie } });
+    assert.equal(disputes.status, 200);
+    assert.equal((await disputes.json()).some((item) => item.id === appointmentId), false);
     assert.equal((await fetch(api + '/records', { headers: { cookie: sessionCookie } })).status, 403);
     const digest = createHash('sha256').update(sessionCookie.slice('ehr_session='.length)).digest('hex');
     const stored = () => db.query('SELECT 1 FROM "auth_sessions" WHERE "digest" = $1', [digest]);

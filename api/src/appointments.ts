@@ -114,5 +114,22 @@ class SlotsController {
   }
 }
 
-@Module({ imports: [AuthModule, DatabaseModule], controllers: [AppointmentsController, SlotsController] })
+@Controller('admin/appointments')
+@UseGuards(SessionGuard, RolesGuard)
+@RequireRoles('ADMIN')
+class AdminAppointmentsController {
+  constructor(private readonly db: Database) {}
+
+  @Get('disputes')
+  @Header('Cache-Control', 'no-store')
+  async disputes() {
+    const { rows } = await this.db.query(
+      `SELECT * FROM (${bookedSql}) appointments WHERE status = 'DISPUTED'
+       ORDER BY id::numeric DESC LIMIT 100`, escrow,
+    );
+    return rows;
+  }
+}
+
+@Module({ imports: [AuthModule, DatabaseModule], controllers: [AppointmentsController, SlotsController, AdminAppointmentsController] })
 export class AppointmentsModule {}

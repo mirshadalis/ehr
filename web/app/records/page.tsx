@@ -8,6 +8,7 @@ import { baseSepolia } from 'viem/chains';
 import { OwnerRecords } from '../../lib/owner-records';
 import type { OwnerRecord } from '../../lib/owner-records';
 import { AppointmentWallet } from '../../lib/appointment-wallet';
+import { AdminReports } from './admin-reports';
 import { Appointments } from './appointments';
 import { PatientRecords } from './patient-records';
 import { DoctorAccess } from './doctor-access';
@@ -36,8 +37,11 @@ export default function RecordsPage() {
   const [appointmentWallet, setAppointmentWallet] = useState<AppointmentWallet>();
   const [client, setClient] = useState<OwnerRecords>();
   const [address, setAddress] = useState<string>();
-  const [doctor, setDoctor] = useState(false);
-  const [patient, setPatient] = useState(false);
+  const [role, setRole] = useState<'PATIENT' | 'DOCTOR' | 'ADMIN'>();
+  const [status, setStatus] = useState<'PENDING' | 'ACTIVE' | 'SUSPENDED'>();
+  const [applicationRole, setApplicationRole] = useState('PATIENT');
+  const doctor = role === 'DOCTOR' && status === 'ACTIVE';
+  const patient = role === 'PATIENT' && status === 'ACTIVE';
   const [history, setHistory] = useState<AccessHistory>();
   const [needsProfile, setNeedsProfile] = useState(false);
   const [records, setRecords] = useState<OwnerRecord[]>([]);
@@ -71,24 +75,32 @@ export default function RecordsPage() {
     await apiJson('/auth/verify', json('POST', { message, signature }));
     const { profile } = await apiJson('/me');
     const recordClient = new OwnerRecords(api, provider, getAddress(account));
-    if (profile && profile.status !== 'ACTIVE') throw new Error('Your profile is awaiting activation');
-    const owned = profile ? await recordClient.list() : [];
+    const canRead = profile?.status === 'ACTIVE' && ['PATIENT', 'DOCTOR'].includes(profile.role);
+    const owned = canRead ? await recordClient.list() : [];
     setClient(recordClient);
     setAppointmentWallet(new AppointmentWallet(api, provider, getAddress(account)));
     setAddress(account);
-    setDoctor(profile?.role === 'DOCTOR');
-    setPatient(profile?.role === 'PATIENT');
+    setRole(profile?.role);
+    setStatus(profile?.status);
     setNeedsProfile(!profile);
     setRecords(owned);
   }
 
   function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = new FormData(event.currentTarget).get('name');
+    const data = new FormData(event.currentTarget);
     void run(async () => {
-      await apiJson('/me', json('PATCH', { role: 'PATIENT', name }));
-      setPatient(true);
+      const profile = await apiJson('/me', json('PATCH', {
+        role: applicationRole, name: data.get('name'),
+        ...(applicationRole === 'DOCTOR' ? { registrationNumber: data.get('registrationNumber') } : {}),
+      }));
+      setRole(profile.role);
+      setStatus(profile.status);
       setNeedsProfile(false);
+      if (profile.role === 'DOCTOR') {
+        await client?.applyDoctor();
+        setNotice('Application submitted. Approval updates after chain finality.');
+      }
     });
   }
 
@@ -116,7 +128,7 @@ export default function RecordsPage() {
         <div><p>Blockchain EHR</p><h1>My records</h1></div>
         {client && <button disabled={busy} onClick={() => void run(async () => {
           await apiJson('/auth/logout', json('POST', {}));
-          setPatient(false); setDoctor(false); setHistory(undefined);
+          setRole(undefined); setStatus(undefined); setHistory(undefined);
           setAppointmentWallet(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
         })}>Sign out</button>}
@@ -131,12 +143,33 @@ export default function RecordsPage() {
       </section>}
 
       {client && needsProfile && <form className={styles.panel} onSubmit={register}>
-        <h2>Create patient profile</h2>
+        <h2>Create profile</h2>
+        <label>Role <select value={applicationRole} onChange={(event) => setApplicationRole(event.target.value)}>
+          <option value="PATIENT">Patient</option><option value="DOCTOR">Doctor</option>
+        </select></label>
         <label>Name <input name="name" maxLength={120} required /></label>
+        {applicationRole === 'DOCTOR' && <label>Registration number <input name="registrationNumber" maxLength={80} required /></label>}
         <button disabled={busy}>Create profile</button>
       </form>}
 
-      {client && !needsProfile && <>
+      {client && role === 'DOCTOR' && status !== 'ACTIVE' && <section className={styles.panel}>
+        <h2>Doctor application</h2>
+        <p>{status === 'SUSPENDED' ? 'Your doctor access is suspended.' : 'Your doctor application is pending approval.'}</p>
+        <div className={styles.actions}>
+          {status === 'PENDING' && <button disabled={busy} onClick={() => void run(async () => {
+            await client.applyDoctor();
+            setNotice('Application recorded on-chain. Approval updates after chain finality.');
+          })}>Submit on-chain application</button>}
+          <button disabled={busy} onClick={() => void run(async () => {
+            const { profile } = await apiJson('/me');
+            if (profile.status === 'ACTIVE') setRecords(await client.list());
+            setStatus(profile.status);
+          })}>Refresh status</button>
+        </div>
+      </section>}
+      {client && appointmentWallet && role === 'ADMIN' && status === 'ACTIVE' &&
+        <AdminReports request={apiJson} client={client} wallet={appointmentWallet} busy={busy} run={run} notify={setNotice} />}
+      {client && (patient || doctor) && <>
         <form className={styles.panel} onSubmit={upload}>
           <h2>Upload a record</h2>
           <p>Signed in as <code>{address}</code>. Maximum file size is 10 MiB.</p>
