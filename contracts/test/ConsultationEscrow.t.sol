@@ -5,11 +5,27 @@ import {ConsultationEscrow} from "../contracts/ConsultationEscrow.sol";
 import {EHRRegistry} from "../contracts/EHRRegistry.sol";
 import {Vm} from "./Vm.sol";
 
+contract ObservableEscrow is ConsultationEscrow {
+    constructor(EHRRegistry registry) ConsultationEscrow(registry) {}
+
+    function payoutGuardActive() external view returns (bool) {
+        return _reentrancyGuardEntered();
+    }
+}
+
 contract ConsultationEscrowTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address private constant DOCTOR = address(0xD01);
     EHRRegistry private registry;
     ConsultationEscrow private escrow;
+    uint256 private observedAppointment;
+    bool private observedGuard;
+    ConsultationEscrow.Status private observedStatus;
+
+    receive() external payable {
+        observedGuard = ObservableEscrow(msg.sender).payoutGuardActive();
+        (,,,,, observedStatus) = escrow.appointments(observedAppointment);
+    }
 
     function setUp() public {
         registry = new EHRRegistry();
@@ -150,6 +166,18 @@ contract ConsultationEscrowTest {
         expectError(ConsultationEscrow.InvalidStatus.selector);
         vm.prank(PATIENT);
         escrow.complete(id);
+    }
+
+    function testPayoutCallbackSeesGuardAndFinalState() public {
+        escrow = new ObservableEscrow(registry);
+        uint64 start = prepareBooking();
+        registry.registerPatient();
+        vm.deal(address(this), 10);
+        observedAppointment = escrow.book{value: 10}(DOCTOR, SLOT, start);
+        escrow.cancel(observedAppointment);
+        require(observedGuard);
+        require(observedStatus == ConsultationEscrow.Status.Cancelled);
+        require(address(this).balance == 10);
     }
 
     function testCancellationWindowsAndRebooking() public {
