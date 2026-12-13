@@ -74,7 +74,9 @@ contract ConsultationEscrowTest {
         vm.prank(PATIENT);
         registry.registerPatient();
         vm.deal(PATIENT, 100);
-        return uint64(block.timestamp + 2 days);
+        start = uint64(block.timestamp + 2 days);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(SLOT, start);
     }
 
     function bookSlot(uint64 start) private returns (uint256) {
@@ -101,8 +103,39 @@ contract ConsultationEscrowTest {
         require(patient == PATIENT && doctor == DOCTOR && slot == SLOT && time == start);
         require(amount == 10 && status == ConsultationEscrow.Status.Booked);
         expectError(ConsultationEscrow.InvalidSlot.selector);
-        bookSlot(start + 1 days);
+        bookSlot(start);
         require(address(escrow).balance == 10 && escrow.appointmentCount() == 1);
+    }
+
+    function testBookingRequiresDoctorsPublishedTimeAndSlot() public {
+        uint64 start = prepareBooking();
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        bookSlot(start + 1);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(PATIENT);
+        escrow.book{value: 10}(DOCTOR, bytes32(uint256(99)), start);
+        require(escrow.appointmentCount() == 0 && PATIENT.balance == 100);
+        bookSlot(start);
+    }
+
+    function testOnlyPublishingDoctorCanWithdrawAnAvailableSlot() public {
+        uint64 start = prepareBooking();
+        expectError(ConsultationEscrow.VerifiedDoctorRequired.selector);
+        vm.prank(PATIENT);
+        escrow.publishSlot(SLOT, start);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(PATIENT);
+        escrow.withdrawSlot(SLOT);
+        vm.prank(DOCTOR);
+        escrow.withdrawSlot(SLOT);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        bookSlot(start);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(SLOT, start + 1);
+        bookSlot(start + 1);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(DOCTOR);
+        escrow.withdrawSlot(SLOT);
     }
 
     function testCompletionPaysBookedFeeOnce() public {

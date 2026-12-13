@@ -19,6 +19,10 @@ contract ConsultationEscrow is ReentrancyGuard {
     uint256 public appointmentCount;
     mapping(uint256 => Appointment) public appointments;
     mapping(address => mapping(bytes32 => bool)) public bookedSlots;
+    mapping(address doctor => mapping(bytes32 slotId => uint64 start)) public slotStarts;
+
+    event SlotPublished(address indexed doctor, bytes32 indexed slotId, uint64 slotStart);
+    event SlotWithdrawn(address indexed doctor, bytes32 indexed slotId);
 
     event Booked(uint256 indexed id, address indexed patient, address indexed doctor,
         bytes32 slotId, uint64 slotStart, uint256 amountWei);
@@ -50,10 +54,24 @@ contract ConsultationEscrow is ReentrancyGuard {
         emit FeeSet(msg.sender, amountWei);
     }
 
+    function publishSlot(bytes32 slotId, uint64 slotStart) external {
+        if (!registry.hasRole(registry.DOCTOR_ROLE(), msg.sender)) revert VerifiedDoctorRequired();
+        if (slotStart <= block.timestamp || slotStarts[msg.sender][slotId] != 0) revert InvalidSlot();
+        slotStarts[msg.sender][slotId] = slotStart;
+        emit SlotPublished(msg.sender, slotId, slotStart);
+    }
+
+    function withdrawSlot(bytes32 slotId) external {
+        if (slotStarts[msg.sender][slotId] == 0 || bookedSlots[msg.sender][slotId]) revert InvalidSlot();
+        delete slotStarts[msg.sender][slotId];
+        emit SlotWithdrawn(msg.sender, slotId);
+    }
+
     function book(address doctor, bytes32 slotId, uint64 slotStart) external payable nonReentrant returns (uint256 id) {
         if (!registry.registeredPatient(msg.sender)) revert Unauthorized();
         if (!registry.hasRole(registry.DOCTOR_ROLE(), doctor)) revert VerifiedDoctorRequired();
         if (slotStart <= block.timestamp || bookedSlots[doctor][slotId]) revert InvalidSlot();
+        if (slotStarts[doctor][slotId] != slotStart) revert InvalidSlot();
         Fee memory fee = fees[doctor];
         if (!fee.configured || msg.value != fee.amountWei) revert IncorrectPayment();
         bookedSlots[doctor][slotId] = true;
