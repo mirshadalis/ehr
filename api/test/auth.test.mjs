@@ -26,6 +26,11 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
       res.writeHead(503).end();
       return;
     }
+    if (method === 'eth_getBlockByNumber') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { number: '0x1' } }));
+      return;
+    }
     const result = method === 'eth_chainId' ? '0x14a34' : '0x' + '0'.repeat(63) + Number(granted && params[0].data.toLowerCase().endsWith(wallet.address.slice(2).toLowerCase()));
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -176,7 +181,11 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     const doctorRead = () => fetch(api + '/records/' + recordId + '?patient=' + patient.address,
       { headers: { cookie: sessionCookie } });
     assert.equal((await doctorRead()).status, 403);
+    assert.equal((await (await fetch(api + '/health')).json()).services.rpc, 'up');
     rpcAvailable = false;
+    const unhealthy = await fetch(api + '/health');
+    assert.equal(unhealthy.status, 503);
+    assert.equal((await unhealthy.json()).services.rpc, 'down');
     assert.equal((await doctorRead()).status, 503);
     rpcAvailable = true;
     granted = true;
@@ -240,6 +249,10 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 1);
     assert.equal((await fetch(api + '/records/' + recordId, { method: 'DELETE', headers: ownerHeaders })).status, 200);
     assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 0);
+    assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 403);
+    await db.query("UPDATE users SET role = 'ADMIN' WHERE wallet = $1", [wallet.address.toLowerCase()]);
+    assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 200);
+    assert.equal((await fetch(api + '/records', { headers: { cookie: sessionCookie } })).status, 403);
     const digest = createHash('sha256').update(sessionCookie.slice('ehr_session='.length)).digest('hex');
     const stored = () => db.query('SELECT 1 FROM "auth_sessions" WHERE "digest" = $1', [digest]);
     assert.equal((await stored()).rowCount, 1);

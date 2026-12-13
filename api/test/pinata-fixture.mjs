@@ -11,6 +11,7 @@ globalThis.fetch = async (input, init) => {
     ciphertext = await init.body.get('file').arrayBuffer();
     return Response.json({ data: { id: pinId, cid: 'b'.repeat(32) } });
   }
+  if (url === 'https://api.pinata.cloud/v3/files/public?limit=1') return Response.json({ data: { files: [] } });
   if (url === gateway && ciphertext) return new Response(ciphertext);
   if (url === 'https://api.pinata.cloud/v3/files/public/' + pinId && init?.method === 'DELETE') {
     ciphertext = undefined;

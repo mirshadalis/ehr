@@ -4,6 +4,8 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AuthModule, sessionCookie, webOrigin } from './auth.js';
 import { ProfileModule } from './profile.js';
+import { AdminModule } from './admin.js';
+import { HealthModule } from './health.js';
 import { AppointmentsModule } from './appointments.js';
 import { RecordsModule } from './records.js';
 
@@ -15,7 +17,7 @@ class AppController {
   }
 }
 
-@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule], controllers: [AppController] })
+@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule, HealthModule, AdminModule], controllers: [AppController] })
 class AppModule {}
 
 async function bootstrap() {
