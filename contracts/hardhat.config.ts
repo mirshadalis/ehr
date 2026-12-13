@@ -1,6 +1,9 @@
 import { configVariable, defineConfig } from 'hardhat/config';
+import ignition from '@nomicfoundation/hardhat-ignition';
+import verify from '@nomicfoundation/hardhat-verify';
 
 export default defineConfig({
+  plugins: [ignition, verify],
   solidity: '0.8.28',
   networks: {
     baseSepolia: {
