@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import {
   BadRequestException, Body, ConflictException, Controller, Get, Header, Module, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
+import { ApiBody, ApiCookieAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard } from './auth.js';
+import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
 import { Database, DatabaseModule } from './database.js';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
@@ -34,6 +35,7 @@ const bookedSql = `
   ) status ON true
   WHERE b.chain_id = $1 AND b.contract = $2 AND b.name = 'Booked'`;
 
+@ApiCookieAuth(sessionCookie)
 @Controller('appointments')
 @UseGuards(SessionGuard, RolesGuard)
 @RequireRoles('PATIENT', 'DOCTOR')
@@ -51,6 +53,11 @@ class AppointmentsController {
   }
 
   @Post()
+  @ApiOperation({ summary: 'Verify a finalized escrow booking belonging to the signed-in patient' })
+  @ApiBody({ schema: {
+    type: 'object', required: ['txHash'],
+    properties: { txHash: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } },
+  } })
   @RequireRoles('PATIENT')
   @Header('Cache-Control', 'no-store')
   async verify(@Req() request: Request, @CurrentWallet() wallet: string, @Body() body: { txHash?: unknown }) {
@@ -70,6 +77,7 @@ class AppointmentsController {
   }
 }
 
+@ApiCookieAuth(sessionCookie)
 @Controller('slots')
 @UseGuards(SessionGuard, RolesGuard)
 @RequireRoles('PATIENT', 'DOCTOR')
@@ -77,6 +85,8 @@ class SlotsController {
   constructor(private readonly db: Database) {}
 
   @Get()
+  @ApiOperation({ summary: 'List available finalized slots and the current indexed fee for a doctor' })
+  @ApiQuery({ name: 'doctor', required: true, schema: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' } })
   @Header('Cache-Control', 'no-store')
   async list(@Query('doctor') doctor?: string) {
     if (typeof doctor !== 'string' || !/^0x[0-9a-f]{40}$/i.test(doctor)) {
@@ -114,6 +124,7 @@ class SlotsController {
   }
 }
 
+@ApiCookieAuth(sessionCookie)
 @Controller('admin/appointments')
 @UseGuards(SessionGuard, RolesGuard)
 @RequireRoles('ADMIN')

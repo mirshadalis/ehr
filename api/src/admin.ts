@@ -1,7 +1,9 @@
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
-import { AuthModule, RequireRoles, RolesGuard, SessionGuard } from './auth.js';
+import { ApiCookieAuth } from '@nestjs/swagger';
+import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
 import { Database, DatabaseModule } from './database.js';
 
+@ApiCookieAuth(sessionCookie)
 @Controller('admin')
 @UseGuards(SessionGuard, RolesGuard)
 @RequireRoles('ADMIN')

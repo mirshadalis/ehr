@@ -61,6 +61,8 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal(spec.components.securitySchemes.ehr_session.in, 'cookie');
     assert.equal(spec.paths['/auth/nonce'].get.parameters[0].name, 'wallet');
     assert.deepEqual(spec.paths['/me'].patch.security, [{ ehr_session: [] }]);
+    assert.deepEqual(spec.paths['/appointments'].post.requestBody.content['application/json'].schema.required, ['txHash']);
+    assert.deepEqual(spec.paths['/admin/appointments/disputes'].get.security, [{ ehr_session: [] }]);
 
     async function nonce(account = wallet) {
       const response = await fetch(api + '/auth/nonce?wallet=' + account.address);
