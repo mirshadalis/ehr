@@ -46,6 +46,11 @@ export default function RecordsPage() {
   const [history, setHistory] = useState<AccessHistory>();
   const [needsProfile, setNeedsProfile] = useState(false);
   const [records, setRecords] = useState<OwnerRecord[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [dayFilter, setDayFilter] = useState('');
+  const categories = Array.from(new Set(records.map((record) => record.category))).sort();
+  const visibleRecords = records.filter((record) =>
+    (!categoryFilter || record.category === categoryFilter) && (!dayFilter || record.createdAt.startsWith(dayFilter)));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
@@ -133,6 +138,7 @@ export default function RecordsPage() {
           setRole(undefined); setStatus(undefined); setHistory(undefined); setDirectory(undefined);
           setAppointmentWallet(undefined);
           setClient(undefined); setAddress(undefined); setNeedsProfile(false); setRecords([]); setSubmitted([]);
+          setCategoryFilter(''); setDayFilter('');
         })}>Sign out</button>}
       </header>
 
@@ -175,16 +181,24 @@ export default function RecordsPage() {
         <form className={styles.panel} onSubmit={upload}>
           <h2>Upload a record</h2>
           <p>Signed in as <code>{address}</code>. Maximum file size is 10 MiB.</p>
-          <label>Category <input name="category" pattern="[a-zA-Z0-9_\\-]{1,64}" maxLength={64} required /></label>
+          <label>Category <input name="category" maxLength={64} required /></label>
           <label>File <input name="file" type="file" required /></label>
           <button disabled={busy}>Encrypt and upload</button>
         </form>
         <section className={styles.panel}>
           <div className={styles.heading}><h2>Records</h2><button disabled={busy} onClick={() =>
             void run(async () => setRecords(await client.list()))}>Refresh</button></div>
+          {records.length > 0 && <div className={styles.actions}>
+            <label>Category <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="">All categories</option>
+              {categories.map((category) => <option key={category}>{category}</option>)}
+            </select></label>
+            <label>Upload date (UTC) <input type="date" value={dayFilter} onChange={(event) => setDayFilter(event.target.value)} /></label>
+          </div>}
           {records.length === 0 && <p>No uploaded records.</p>}
+          {records.length > 0 && visibleRecords.length === 0 && <p>No records match these filters.</p>}
           <ul className={styles.list}>
-            {records.map((record) => <li key={record.id}>
+            {visibleRecords.map((record) => <li key={record.id}>
               <div><strong>{record.category}</strong><small>{record.confirmed ? 'Confirmed' : 'Pending'}</small></div>
               <div className={styles.actions}>
                 {record.confirmed ? <button disabled={busy} onClick={() => void run(() => client.saveDownload(record.id))}>Download</button> : <button disabled={busy || submitted.includes(record.id)} onClick={() => void run(async () => {

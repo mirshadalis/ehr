@@ -27,7 +27,12 @@ export class AppointmentWallet {
 
   private async request(path: string, init?: RequestInit) {
     const response = await fetch(new URL(path, this.api), { ...init, credentials: 'include', cache: 'no-store' });
-    if (!response.ok) throw new Error('Appointment request failed (' + response.status + ')');
+    if (!response.ok) {
+      if (path === '/appointments' && init?.method === 'POST' && response.status === 409) {
+        throw new Error('No finalized booking for this wallet and transaction hash yet');
+      }
+      throw new Error('Appointment request failed (' + response.status + ')');
+    }
     return response.json();
   }
 
@@ -79,10 +84,11 @@ export class AppointmentWallet {
         throw new Error('On-chain registration failed');
       }
     }
-    const hash = await signer.writeContract({
-      ...escrow, functionName: 'book', args: [doctor, slot.slotId, BigInt(slot.slotStart)], value: BigInt(slot.amountWei),
+    const { request } = await client.simulateContract({
+      ...escrow, account: this.account, functionName: 'book',
+      args: [doctor, slot.slotId, BigInt(slot.slotStart)], value: BigInt(slot.amountWei),
     });
-    return hash;
+    return signer.writeContract(request);
   }
 
   async resolve(id: string, payDoctor: boolean) {
