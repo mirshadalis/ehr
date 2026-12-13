@@ -6,7 +6,8 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
-    "test:crypto": "node --test test/record-crypto.test.mjs"
+    "test:crypto": "node --test test/record-crypto.test.mjs",
+    "test:vitals": "node --test test/sample-vitals.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "^2.5.0",

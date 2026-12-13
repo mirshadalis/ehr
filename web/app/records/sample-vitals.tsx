@@ -1,27 +1,11 @@
 import { useState } from 'react';
 import type { Address } from 'viem';
 import type { OwnerRecord, OwnerRecords } from '../../lib/owner-records';
+import { decodeSampleVitals, summarizeHeartRate } from '../../lib/sample-vitals';
+import type { VitalsDay } from '../../lib/sample-vitals';
 import styles from './records.module.css';
 
 export const vitalsCategory = 'sample-vitals';
-
-type Day = {
-  date: string; steps?: number; sleepMinutes?: number;
-  heartRate?: { time: string; bpm: number }[];
-};
-
-function decode(bytes: Uint8Array) {
-  const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  if (value?.sample !== true || !Array.isArray(value.days) || value.days.length > 31 || !value.days.every((day: Day) =>
-    typeof day?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day.date) &&
-    (day.steps === undefined || Number.isFinite(day.steps)) &&
-    (day.sleepMinutes === undefined || Number.isFinite(day.sleepMinutes)) &&
-    (day.heartRate === undefined || Array.isArray(day.heartRate) && day.heartRate.length <= 24 &&
-      day.heartRate.every((reading) => Number.isFinite(reading?.bpm))))) {
-    throw new Error('Invalid sample vitals record');
-  }
-  return value.days as Day[];
-}
 
 async function sampleId(address: Address, bytes: ArrayBuffer) {
   const fileHash = await crypto.subtle.digest('SHA-256', bytes);
@@ -34,23 +18,19 @@ async function sampleId(address: Address, bytes: ArrayBuffer) {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
-function average(values: number[]) {
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
 export function SampleVitals({ address, client, records, busy, run, notify, updateRecords, markSubmitted }: {
   address: Address; client: OwnerRecords; records: OwnerRecord[]; busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>; notify: (message: string) => void;
   updateRecords: () => Promise<void>; markSubmitted: (id: string) => void;
 }) {
-  const [days, setDays] = useState<Day[]>();
+  const [days, setDays] = useState<VitalsDay[]>();
   const sample = records.find((record) => record.category === vitalsCategory && record.confirmed);
 
   async function load() {
     const response = await fetch('/samples/fitbit-vitals.json');
     if (!response.ok) throw new Error('Sample file is unavailable');
     const bytes = await response.arrayBuffer();
-    decode(new Uint8Array(bytes));
+    decodeSampleVitals(new Uint8Array(bytes));
     const id = await sampleId(address, bytes);
     const existing = records.find((record) => record.id === id);
     if (existing) {
@@ -79,7 +59,7 @@ export function SampleVitals({ address, client, records, busy, run, notify, upda
     <div className={styles.actions}>
       <button disabled={busy} onClick={() => void run(load)}>Load sample data</button>
       {sample && <button disabled={busy} onClick={() => void run(async () => {
-        setDays(decode(await client.download(sample.id)));
+        setDays(decodeSampleVitals(await client.download(sample.id)));
       })}>Analyze saved sample</button>}
     </div>
     {days && <>
@@ -89,11 +69,11 @@ export function SampleVitals({ address, client, records, busy, run, notify, upda
         <caption>Daily sample readings. The resting estimate averages the three lowest readings when available.</caption>
         <thead><tr><th>Date</th><th>Steps</th><th>Sleep (min)</th><th>Mean BPM</th><th>Min BPM</th><th>Max BPM</th><th>Resting estimate</th></tr></thead>
         <tbody>{days.map((day) => {
-          const values = (day.heartRate ?? []).map((reading) => reading.bpm).sort((a, b) => a - b);
+          const summary = summarizeHeartRate(day.heartRate);
           return <tr key={day.date}><th scope="row">{day.date}</th><td>{day.steps ?? '—'}</td><td>{day.sleepMinutes ?? '—'}</td>
-            <td>{values.length ? average(values).toFixed(1) : '—'}</td>
-            <td>{values[0] ?? '—'}</td><td>{values.at(-1) ?? '—'}</td>
-            <td>{values.length >= 3 ? average(values.slice(0, 3)).toFixed(1) : '—'}</td></tr>;
+            <td>{summary?.mean.toFixed(1) ?? '—'}</td>
+            <td>{summary?.minimum ?? '—'}</td><td>{summary?.maximum ?? '—'}</td>
+            <td>{summary?.restingEstimate?.toFixed(1) ?? '—'}</td></tr>;
         })}</tbody>
       </table>
       </div>
@@ -102,7 +82,7 @@ export function SampleVitals({ address, client, records, busy, run, notify, upda
 }
 
 
-function SampleTrends({ days }: { days: Day[] }) {
+function SampleTrends({ days }: { days: VitalsDay[] }) {
   const series = [
     { key: 'steps', label: 'Daily steps', unit: 'steps' },
     { key: 'sleepMinutes', label: 'Sleep duration', unit: 'minutes' },
