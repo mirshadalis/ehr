@@ -148,7 +148,7 @@ class RecordsController {
       `SELECT r.id, r.category, r.created_at AS "createdAt",
               r.ciphertext_hash AS "ciphertextHash", EXISTS (${anchorSql}) AS confirmed
        FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL
-       AND ($1 = $4 OR (EXISTS (${anchorSql}) AND EXISTS (
+       AND ($1 = $4 OR ((r.author_wallet = $4 OR EXISTS (${anchorSql})) AND EXISTS (
          SELECT 1 FROM record_keys k WHERE k.record_id = r.id AND k.recipient = $4
        )))
        ORDER BY created_at DESC, id DESC LIMIT 100`,

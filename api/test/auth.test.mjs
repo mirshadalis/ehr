@@ -43,6 +43,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
   });
   const db = new Pool({ connectionString: env.DATABASE_URL });
   const recordId = randomUUID();
+  const doctorRecordId = randomUUID();
   const txHash = '0x' + createHash('sha256').update(recordId).digest('hex');
   try {
     for (let attempt = 0; ; attempt++) {
@@ -251,6 +252,28 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 1);
     assert.equal((await fetch(api + '/records/' + recordId, { method: 'DELETE', headers: ownerHeaders })).status, 200);
     assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [recordId])).rowCount, 0);
+    const doctorContext = { patient: patient.address, recordId: doctorRecordId };
+    const doctorRecord = await encryptRecord(doctorContext, plaintext);
+    const authorWrap = await wrapRecordKey(doctorContext, doctorRecord.recordKey, doctorKey.publicKey);
+    const patientWrap = await wrapRecordKey(doctorContext, doctorRecord.recordKey, ownerKey.publicKey);
+    const doctorUpload = new FormData();
+    for (const [field, value] of Object.entries({
+      id: doctorRecordId, patient: patient.address, category: 'synthetic', ciphertextHash: doctorRecord.record.ciphertextHash,
+      iv: doctorRecord.record.iv, wrappedKey: authorWrap.wrappedKey, keyIv: authorWrap.iv, ephemeralPublicKey: authorWrap.ephemeralPublicKey,
+      patientWrappedKey: patientWrap.wrappedKey, patientKeyIv: patientWrap.iv, patientEphemeralPublicKey: patientWrap.ephemeralPublicKey,
+    })) doctorUpload.set(field, value);
+    doctorUpload.set('file', new Blob([doctorRecord.record.ciphertext]), 'record.bin');
+    const uploadAsDoctor = () => fetch(api + '/records', {
+      method: 'POST', headers: { cookie: sessionCookie, origin }, body: doctorUpload,
+    });
+    assert.equal((await uploadAsDoctor()).status, 403);
+    granted = true;
+    assert.equal((await uploadAsDoctor()).status, 201);
+    const authored = await fetch(api + '/records?patient=' + patient.address, { headers: { cookie: sessionCookie } });
+    assert.equal(authored.status, 200);
+    assert.deepEqual((await authored.json()).map(({ id, confirmed }) => [id, confirmed]), [[doctorRecordId, false]]);
+    assert.equal((await db.query('SELECT 1 FROM record_keys WHERE record_id = $1', [doctorRecordId])).rowCount, 2);
+    assert.equal((await fetch(api + '/records/' + doctorRecordId, { method: 'DELETE', headers: ownerHeaders })).status, 200);
     assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 403);
     await db.query("UPDATE users SET role = 'ADMIN' WHERE wallet = $1", [wallet.address.toLowerCase()]);
     assert.equal((await fetch(api + '/admin/doctors', { headers: { cookie: sessionCookie } })).status, 200);
@@ -277,7 +300,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     try {
       await db.query('DELETE FROM chain_events WHERE tx_hash = $1', [txHash]);
       await db.query('DELETE FROM record_access_log WHERE record_id = $1', [recordId]);
-      await db.query('DELETE FROM records WHERE id = $1', [recordId]);
+      await db.query('DELETE FROM records WHERE id = ANY($1::uuid[])', [[recordId, doctorRecordId]]);
       await db.query('DELETE FROM "users" WHERE wallet = ANY($1::text[])', [wallets]);
       await db.query('DELETE FROM "auth_sessions" WHERE wallet = ANY($1::text[])', [wallets]);
       await db.query('DELETE FROM "auth_challenges" WHERE wallet = ANY($1::text[])', [wallets]);

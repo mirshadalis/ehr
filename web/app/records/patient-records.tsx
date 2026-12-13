@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import type { Address } from 'viem';
 import type { OwnerRecord, OwnerRecords } from '../../lib/owner-records';
 import styles from './records.module.css';
@@ -25,6 +26,30 @@ export function PatientRecords({ client, busy, run, notify }: {
     setCursor(page.nextCursor);
   }
 
+  const [submitted, setSubmitted] = useState<string[]>([]);
+
+  async function anchor(record: Pick<OwnerRecord, 'id' | 'ciphertextHash'>, patient: Address) {
+    await client.anchor(record.ciphertextHash, patient);
+    setSubmitted((previous) => [...previous, record.id]);
+    notify('Record hash submitted. Refresh after finality.');
+  }
+
+  function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get('file');
+    const category = data.get('category');
+    if (!(file instanceof File) || !file.name || typeof category !== 'string') return;
+    void run(async () => {
+      const uploaded = await client.upload(file, category, selected);
+      form.reset();
+      setRecords(await client.list(selected));
+      await anchor(uploaded, selected);
+    });
+  }
+
   return <section className={styles.panel}>
     <h2>Shared patient records</h2>
     <p>Publish your wallet’s encryption key so patients can share records with you.</p>
@@ -49,10 +74,21 @@ export function PatientRecords({ client, busy, run, notify }: {
     {cursor && <button disabled={busy} onClick={() => void run(() => load(cursor))}>Load more patients</button>}
     {selected && <>
       <h3>Records for <code>{selected}</code></h3>
-      {records.length === 0 && <p>No confirmed records shared.</p>}
+      <form onSubmit={upload}>
+        <fieldset disabled={busy} className={styles.controls}>
+          <label>Category <input required name="category" maxLength={64} /></label>
+          <label>File <input type="file" name="file" required /></label>
+          <button>Encrypt and add patient record</button>
+        </fieldset>
+      </form>
+      {records.length === 0 && <p>No records available.</p>}
       <ul className={styles.list}>{records.map((record) => <li key={record.id}>
         <div>{record.category}<small>{new Date(record.createdAt).toLocaleString()}</small></div>
-        <button disabled={busy} onClick={() => void run(() => client.saveDownload(record.id, selected))}>Download</button>
+        {record.confirmed
+          ? <button disabled={busy} onClick={() => void run(() => client.saveDownload(record.id, selected))}>Download</button>
+          : <button disabled={busy || submitted.includes(record.id)} onClick={() => void run(() => anchor(record, selected))}>
+            {submitted.includes(record.id) ? 'Awaiting finality' : 'Submit hash'}
+          </button>}
       </li>)}</ul>
     </>}
   </section>;
