@@ -13,17 +13,20 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 test('wallet sessions enforce profile and grant checks throughout the encrypted record lifecycle', async () => {
   const origin = 'http://127.0.0.1:3000';
   const api = 'http://127.0.0.1:33001';
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  const patient = privateKeyToAccount(generatePrivateKey());
+  const otherDoctor = privateKeyToAccount(generatePrivateKey());
   let granted = false;
   let rpcAvailable = true;
   const rpc = createServer(async (req, res) => {
     let payload = '';
     for await (const chunk of req) payload += chunk;
-    const { id, method } = JSON.parse(payload);
+    const { id, method, params } = JSON.parse(payload);
     if (!rpcAvailable) {
       res.writeHead(503).end();
       return;
     }
-    const result = method === 'eth_chainId' ? '0x14a34' : '0x' + '0'.repeat(63) + Number(granted);
+    const result = method === 'eth_chainId' ? '0x14a34' : '0x' + '0'.repeat(63) + Number(granted && params[0].data.toLowerCase().endsWith(wallet.address.slice(2).toLowerCase()));
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   });
@@ -34,8 +37,6 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     stdio: 'ignore',
   });
   const db = new Pool({ connectionString: env.DATABASE_URL });
-  const wallet = privateKeyToAccount(generatePrivateKey());
-  const patient = privateKeyToAccount(generatePrivateKey());
   const recordId = randomUUID();
   const txHash = '0x' + createHash('sha256').update(recordId).digest('hex');
   try {
@@ -148,11 +149,11 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await doctorRead()).status, 503);
     rpcAvailable = true;
     granted = true;
+    const doctorKey = await deriveWalletKey(wallet.address, await wallet.signMessage({ message: walletKeyMessage(wallet.address) }));
+    const shared = await wrapRecordKey(context, recordKey, doctorKey.publicKey);
     const share = await fetch(api + '/records/' + recordId + '/keys/' + wallet.address, {
       method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        wrappedKey: '0x' + '6'.repeat(96), ephemeralPublicKey: '0x' + '7'.repeat(64), iv: '0x' + '8'.repeat(24),
-      }),
+      body: JSON.stringify(shared),
     });
     assert.equal(share.status, 201);
     assert.equal((await doctorRead()).status, 404);
@@ -173,7 +174,19 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.deepEqual(await decryptRecord(context, {
       ...downloaded, ciphertext: new Uint8Array(Buffer.from(downloaded.ciphertext, 'base64')),
     }, recovered), plaintext);
-    assert.equal((await doctorRead()).status, 200);
+    const authorized = await doctorRead();
+    assert.equal(authorized.status, 200);
+    const doctorCopy = await authorized.json();
+    assert.deepEqual(await unwrapRecordKey(context, doctorCopy.key, doctorKey.privateKey), recordKey);
+    const otherNonce = await nonce(otherDoctor);
+    const otherLogin = await verify(otherNonce.cookie, otherNonce.message, origin, otherDoctor);
+    const otherCookie = otherLogin.headers.getSetCookie().find((header) => header.startsWith('ehr_session=')).split(';')[0];
+    assert.equal((await profile({ role: 'DOCTOR', name: 'Other doctor', registrationNumber: 'REG-456' }, otherCookie)).status, 200);
+    await db.query('UPDATE users SET status = $1 WHERE wallet = $2', ['ACTIVE', otherDoctor.address.toLowerCase()]);
+    const denied = await fetch(api + '/records/' + recordId + '?patient=' + patient.address, { headers: { cookie: otherCookie } });
+    assert.equal(denied.status, 403);
+    const audit = await (await fetch(api + '/access-history', { headers: ownerHeaders })).json();
+    assert.deepEqual(audit.views.map(({ doctor, recordId }) => [doctor, recordId]), [[wallet.address.toLowerCase(), recordId]]);
     const removeKeys = () => fetch(api + '/records/keys/' + wallet.address, { method: 'DELETE', headers: ownerHeaders });
     assert.equal((await removeKeys()).status, 409);
     granted = false;
@@ -197,7 +210,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     server.kill();
     rpc.closeAllConnections();
     rpc.close();
-    const wallets = [wallet.address.toLowerCase(), patient.address.toLowerCase()];
+    const wallets = [wallet, patient, otherDoctor].map((account) => account.address.toLowerCase());
     try {
       await db.query('DELETE FROM chain_events WHERE tx_hash = $1', [txHash]);
       await db.query('DELETE FROM record_access_log WHERE record_id = $1', [recordId]);
