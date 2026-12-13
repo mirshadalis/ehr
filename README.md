@@ -2,6 +2,27 @@
 
 A Base Sepolia demo for patient-controlled access to encrypted health records. The initial workspace contains a NestJS API, a Next.js web app, and Hardhat 3 configuration. Use synthetic data only.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser["Browser and wallet"]
+  API["NestJS API"]
+  Database[("PostgreSQL")]
+  Chain["Base Sepolia registry and escrow"]
+  Worker["Finalized event indexer"]
+  IPFS["Pinata and IPFS"]
+  Browser -->|Wallet signatures and transactions| Chain
+  Browser -->|Session cookie, ciphertext and wrapped keys| API
+  API -->|Live record grant checks| Chain
+  API -->|Profiles, sessions, and wrapped keys| Database
+  API -->|Ciphertext| IPFS
+  Chain -->|Finalized logs| Worker
+  Worker -->|Events and durable checkpoints| Database
+```
+
+Sign-in uses a single-use wallet challenge and an HTTP-only session cookie. The browser encrypts each record with a fresh key and wraps that key for each recipient. A doctor needs both an active on-chain grant and a wrapped key. Revocation blocks future API reads even if the indexer is behind. The escrow contract holds consultation payments and enforces the settlement rules.
+
 ## Local setup
 
 Install Node.js 24 LTS with npm, and Docker with Compose v2 for PostgreSQL. From the repository root, run:
@@ -64,7 +85,7 @@ Recipients can retain files they already downloaded. Chain history is permanent.
 
 From [My records](http://127.0.0.1:3000/records), approved doctors can publish 30-minute slots and set an escrow fee. Patients select a slot and pay from their wallet on Base Sepolia. The API verifies booking hashes against finalized escrow logs, and the appointment list follows finalized status changes. The deployed contract prevents double-booking a slot ID. The browser uses one deterministic slot ID per half-hour start. Direct contract callers can publish distinct IDs at overlapping times.
 
-Patients can use **Load sample data** to encrypt and save one seven-day sample per wallet. Open **Analyze saved sample** after its anchor finalizes. The sample contains daily steps and sleep totals plus the first available heart-rate reading of each hour, extracted from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit). Run the following command with the extracted April 12–May 12 directory to regenerate sample records.
+Patients can use **Load sample data** to encrypt and save one seven-day sample per wallet. Open **Analyze saved sample** after its anchor finalizes. The sample contains daily steps and sleep totals plus the first available heart-rate reading of each hour, extracted from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit). Run the following command with the extracted April 12â€“May 12 directory to regenerate sample records.
 
 ```sh
 python scripts/fitbit-samples.py /path/to/extracted/csvs /path/to/output
@@ -83,3 +104,11 @@ docker build -t ehr-api:local .
 ```
 
 Apply Prisma migrations before starting the API. Provide the database URL and other runtime settings as environment variables. In production, set an HTTPS `WEB_ORIGIN` and terminate HTTPS at your hosting platform or proxy. Publish port 3001 for the API and run the indexer from the same image with `node api/dist/indexer-runner.js` as its command. The indexer and API use the same database. The GitHub Actions workflow runs migrations and tests against an isolated PostgreSQL service.
+
+
+## Local walkthrough
+
+1. Open the records page with a disposable Base Sepolia patient wallet. Create a profile and upload the sample vitals. Approve the wallet prompts to publish the encryption key and anchor the ciphertext digest.
+2. Use a second disposable wallet with an approved doctor profile. Publish its encryption key and a future slot.
+3. Return to the patient wallet and refresh after finality. Grant time-limited access and share the confirmed record. Open it as the doctor, then check the patient's access history.
+4. Revoke the grant as the patient. The doctor's next read is refused. For escrow, book an available slot, confirm the payment in the wallet, and refresh bookings after finality.
