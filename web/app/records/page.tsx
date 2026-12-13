@@ -7,6 +7,7 @@ import type { EIP1193Provider } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { OwnerRecords } from '../../lib/owner-records';
 import type { OwnerRecord } from '../../lib/owner-records';
+import { DoctorAccess } from './doctor-access';
 import styles from './records.module.css';
 
 const api = process.env.NEXT_PUBLIC_API_ORIGIN ?? 'http://127.0.0.1:3001';
@@ -162,6 +163,7 @@ export default function RecordsPage() {
             </li>)}
           </ul>
         </section>
+        {patient && <DoctorAccess client={client} records={records} busy={busy} run={run} notify={setNotice} />}
         {patient && <section className={styles.panel}>
           <div className={styles.heading}>
             <h2>Access history</h2>

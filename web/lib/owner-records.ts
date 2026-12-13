@@ -58,19 +58,25 @@ export class OwnerRecords {
     }
   }
 
-  async anchor(ciphertextHash: Hex, patient: Address = this.account) {
+  private async registerPatientIfNeeded() {
     const client = chainClient(this.provider);
-    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
     const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
     const registered = await client.readContract({
       ...registry, functionName: 'registeredPatient', args: [this.account],
     });
-    if (isAddressEqual(patient, this.account) && !registered) {
+    if (!registered) {
       const registration = await signer.writeContract({ ...registry, functionName: 'registerPatient' });
       if ((await client.waitForTransactionReceipt({ hash: registration })).status !== 'success') {
         throw new Error('On-chain registration failed');
       }
     }
+  }
+
+  async anchor(ciphertextHash: Hex, patient: Address = this.account) {
+    const client = chainClient(this.provider);
+    if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
+    const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    if (isAddressEqual(patient, this.account)) await this.registerPatientIfNeeded();
     const hash = await signer.writeContract({
       ...registry, functionName: 'addRecord', args: [patient, ciphertextHash],
     });
@@ -140,6 +146,7 @@ export class OwnerRecords {
     const client = chainClient(this.provider);
     if (await client.getChainId() !== baseSepolia.id) throw new Error('Select Base Sepolia');
     const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
+    await this.registerPatientIfNeeded();
     const hash = await signer.writeContract({ ...registry, functionName: 'grantAccess', args: [doctor, expiresAt] });
     if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Grant failed');
     return hash;
@@ -151,7 +158,11 @@ export class OwnerRecords {
     const signer = createWalletClient({ account: this.account, chain: baseSepolia, transport: custom(this.provider) });
     const hash = await signer.writeContract({ ...registry, functionName: 'revokeAccess', args: [doctor] });
     if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Revocation failed');
-    await this.removeSharedKeys(doctor);
+    try {
+      await this.removeSharedKeys(doctor);
+    } catch {
+      throw new Error('Access revoked. Use Clean up inactive keys to finish removing shared keys.');
+    }
     return hash;
   }
 
