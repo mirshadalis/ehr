@@ -8,7 +8,9 @@ import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, Ses
 import { Database, DatabaseModule } from './database.js';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-const escrow = [deployment.chainId, deployment.ConsultationEscrow.toLowerCase()];
+const activeEscrow = deployment.ConsultationEscrow.toLowerCase();
+const addresses = [activeEscrow, ...deployment.legacyEscrows.map(({ address }: { address: string }) => address.toLowerCase())];
+const escrow = [deployment.chainId, addresses];
 
 function transactionHash(value: unknown) {
   if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) {
@@ -19,7 +21,7 @@ function transactionHash(value: unknown) {
 
 // Events, including cancellations and rebookings, are ordered by their canonical log position.
 const bookedSql = `
-  SELECT b.data->>'id' AS id, lower(b.data->>'patient') AS patient, lower(b.data->>'doctor') AS doctor,
+  SELECT b.contract AS escrow, b.data->>'id' AS id, lower(b.data->>'patient') AS patient, lower(b.data->>'doctor') AS doctor,
          b.data->>'slotId' AS "slotId", b.data->>'slotStart' AS "slotStart",
          b.data->>'amountWei' AS "amountWei", b.tx_hash AS "transactionHash",
          CASE COALESCE(status.data->>'status', '1')
@@ -33,7 +35,7 @@ const bookedSql = `
       AND (s.block_number, s.log_index) > (b.block_number, b.log_index)
     ORDER BY s.block_number DESC, s.log_index DESC LIMIT 1
   ) status ON true
-  WHERE b.chain_id = $1 AND b.contract = $2 AND b.name = 'Booked'`;
+  WHERE b.chain_id = $1 AND b.contract = ANY($2::text[]) AND b.name = 'Booked'`;
 
 @ApiCookieAuth(sessionCookie)
 @Controller('appointments')
@@ -118,7 +120,7 @@ class SlotsController {
              AND s.name = 'StatusChanged' AND s.data->>'id' = b.data->>'id' AND s.data->>'status' = '3'
          ))
        ORDER BY (slots.data->>'slotStart')::numeric, slots.data->>'slotId' LIMIT 100`,
-      [...escrow, doctor.toLowerCase()],
+      [deployment.chainId, activeEscrow, doctor.toLowerCase()],
     );
     return rows;
   }

@@ -6,7 +6,8 @@ import { baseSepolia } from 'viem/chains';
 import { Database, DatabaseModule } from './database.js';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-const contracts = [deployment.EHRRegistry.toLowerCase(), deployment.ConsultationEscrow.toLowerCase()];
+const contracts = [deployment.EHRRegistry.toLowerCase(), deployment.ConsultationEscrow.toLowerCase(),
+  ...deployment.legacyEscrows.map(({ address }: { address: string }) => address.toLowerCase())];
 
 async function finalizedHeight() {
   const url = process.env.BASE_SEPOLIA_RPC_URL;

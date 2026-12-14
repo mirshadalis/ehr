@@ -1,3 +1,4 @@
+import { appointmentKey } from '../../lib/appointment-wallet';
 import { useEffect, useState } from 'react';
 import { formatEther, getAddress, isAddress, parseEther } from 'viem';
 import type { Address, Hex } from 'viem';
@@ -80,7 +81,7 @@ export function Appointments({ wallet, doctor, busy, run, notify }: {
         <label>Booking transaction hash <input value={bookingHash} onChange={(event) => setBookingHash(event.target.value)} /></label>
         <button disabled={!/^0x[0-9a-f]{64}$/i.test(bookingHash)} onClick={() => void run(async () => {
           const booking = await wallet.verify(bookingHash as Hex);
-          setBookings((existing) => [booking, ...(existing ?? []).filter((item) => item.id !== booking.id)]);
+          setBookings((existing) => [booking, ...(existing ?? []).filter((item) => appointmentKey(item) !== appointmentKey(booking))]);
           notify('Finalized booking verified.');
         })}>Verify booking</button>
       </>}
@@ -96,12 +97,12 @@ export function Appointments({ wallet, doctor, busy, run, notify }: {
             if (now < start + 259200) actions.push('dispute');
           }
         }
-        return <li key={booking.id}>
+        return <li key={appointmentKey(booking)}>
           <div>{date(booking.slotStart)} · {booking.status}<small><code>{doctor ? booking.patient : booking.doctor}</code></small></div>
           <div className={styles.actions}>{actions.map((action) => <button key={action} onClick={() => void run(async () => {
             if (!window.confirm(action + ' appointment at ' + date(booking.slotStart) + '?')) return;
-            await wallet.settle(action, booking.id);
-            setBookings((current) => current?.map((item) => item.id === booking.id ? { ...item, status: 'AWAITING FINALITY' } : item));
+            await wallet.settle(action, booking);
+            setBookings((current) => current?.map((item) => appointmentKey(item) === appointmentKey(booking) ? { ...item, status: 'AWAITING FINALITY' } : item));
             notify('Escrow transaction mined. Refresh bookings after finality.');
           })}>{action[0].toUpperCase() + action.slice(1)}</button>)}</div>
         </li>;

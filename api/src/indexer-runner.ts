@@ -21,6 +21,7 @@ async function run() {
   if (!env.BASE_SEPOLIA_RPC_URL || !env.DATABASE_URL) throw new Error('Indexer environment is incomplete');
   const deployments = readJson('base-sepolia') as {
     chainId: number; EHRRegistry: string; ConsultationEscrow: string;
+    legacyEscrows: { address: string; startBlock: number }[];
     deploymentBlocks: Record<'EHRRegistry' | 'ConsultationEscrow', number>;
   };
   const contracts: IndexerContract[] = (['EHRRegistry', 'ConsultationEscrow'] as const).map((name) => ({
@@ -28,6 +29,9 @@ async function run() {
     startBlock: BigInt(deployments.deploymentBlocks[name]),
     abi: readJson(name) as Abi,
   }));
+  for (const legacy of deployments.legacyEscrows) {
+    contracts.push({ address: getAddress(legacy.address), startBlock: BigInt(legacy.startBlock), abi: contracts[1].abi });
+  }
   const rpc = createPublicClient({ chain: baseSepolia, transport: http(env.BASE_SEPOLIA_RPC_URL) });
   if (deployments.chainId !== baseSepolia.id || await rpc.getChainId() !== baseSepolia.id) {
     throw new Error('Indexer RPC must use Base Sepolia');

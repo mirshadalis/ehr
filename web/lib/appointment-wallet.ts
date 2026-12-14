@@ -21,7 +21,11 @@ const escrow = {
 };
 
 export type Slot = { slotId: Hex; slotStart: string; amountWei: string };
-export type Appointment = Slot & { id: string; patient: Address; doctor: Address; status: string; transactionHash: Hex };
+export type Appointment = Slot & { escrow: Address; id: string; patient: Address; doctor: Address; status: string; transactionHash: Hex };
+
+export function appointmentKey(appointment: Appointment) {
+  return appointment.escrow.toLowerCase() + ':' + appointment.id;
+}
 
 export class AppointmentWallet {
   constructor(private provider: EIP1193Provider, readonly account: Address) {}
@@ -92,15 +96,23 @@ export class AppointmentWallet {
     return signer.writeContract(request);
   }
 
-  async resolve(id: string, payDoctor: boolean) {
+  private bookingContract(appointment: Appointment) {
+    const address = getAddress(appointment.escrow);
+    if (address !== escrow.address && !deployment.legacyEscrows.some((legacy) => getAddress(legacy.address) === address)) {
+      throw new Error('Unknown appointment escrow');
+    }
+    return { ...escrow, address };
+  }
+
+  async resolve(appointment: Appointment, payDoctor: boolean) {
     const { client, signer } = await this.signer();
-    const hash = await signer.writeContract({ ...escrow, functionName: 'resolve', args: [BigInt(id), payDoctor] });
+    const hash = await signer.writeContract({ ...this.bookingContract(appointment), functionName: 'resolve', args: [BigInt(appointment.id), payDoctor] });
     if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Dispute resolution reverted');
   }
 
-  async settle(action: 'complete' | 'cancel' | 'claim' | 'dispute', id: string) {
+  async settle(action: 'complete' | 'cancel' | 'claim' | 'dispute', appointment: Appointment) {
     const { client, signer } = await this.signer();
-    const hash = await signer.writeContract({ ...escrow, functionName: action, args: [BigInt(id)] });
+    const hash = await signer.writeContract({ ...this.bookingContract(appointment), functionName: action, args: [BigInt(appointment.id)] });
     if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error('Escrow action reverted');
   }
 }

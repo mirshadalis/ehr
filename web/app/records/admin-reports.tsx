@@ -1,3 +1,4 @@
+import { appointmentKey } from '../../lib/appointment-wallet';
 import { useState } from 'react';
 import type { Address } from 'viem';
 import type { OwnerRecords } from '../../lib/owner-records';
@@ -28,7 +29,7 @@ export function AdminReports({ request, client, wallet, busy, run, notify }: {
       setSubmitted((pending) => pending.filter((key) => {
         const previousDoctor = reports?.doctors.find((doctor) => doctor.wallet === key);
         if (previousDoctor) return updated.doctors.some((doctor) => doctor.wallet === key && doctor.status === previousDoctor.status);
-        return updated.disputes.some((dispute) => dispute.id === key);
+        return updated.disputes.some((dispute) => appointmentKey(dispute) === key);
       }));
       setReports(updated);
     })}>{reports ? 'Refresh reports' : 'Show reports'}</button>
@@ -50,13 +51,13 @@ export function AdminReports({ request, client, wallet, busy, run, notify }: {
       </li>)}</ul>
       <h3>Escrow disputes</h3>
       {reports.disputes.length === 0 && <p>No finalized disputes.</p>}
-      <ul className={styles.list}>{reports.disputes.map((dispute) => <li key={dispute.id}>
+      <ul className={styles.list}>{reports.disputes.map((dispute) => <li key={appointmentKey(dispute)}>
         <div>Appointment {dispute.id}<small><code>{dispute.patient}</code> · <code>{dispute.doctor}</code></small></div>
         <div className={styles.actions}>{[true, false].map((pay) => <button key={String(pay)}
-          disabled={busy || submitted.includes(dispute.id)} onClick={() => void run(async () => {
+          disabled={busy || submitted.includes(appointmentKey(dispute))} onClick={() => void run(async () => {
             if (!window.confirm((pay ? 'Pay the doctor' : 'Refund the patient') + ' for appointment ' + dispute.id + '?')) return;
-            await wallet.resolve(dispute.id, pay);
-            setSubmitted((existing) => [...existing, dispute.id]);
+            await wallet.resolve(dispute, pay);
+            setSubmitted((existing) => [...existing, appointmentKey(dispute)]);
             notify('Resolution mined. Updated status follows finality.');
           })}>{pay ? 'Pay doctor' : 'Refund patient'}</button>)}</div>
       </li>)}</ul>

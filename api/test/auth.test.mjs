@@ -44,6 +44,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
   const db = new Pool({ connectionString: env.DATABASE_URL });
   const recordId = randomUUID();
   const doctorRecordId = randomUUID();
+  const legacyHash = '0x' + createHash('sha256').update('legacy:' + recordId).digest('hex');
   const txHash = '0x' + createHash('sha256').update(recordId).digest('hex');
   try {
     for (let attempt = 0; ; attempt++) {
@@ -128,11 +129,11 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     const slotStart = String(Math.floor(Date.now() / 1000) + 172800);
     const eventData = { id: appointmentId, doctor: wallet.address, patient: patient.address,
       slotId: txHash, slotStart, amountWei: '42' };
-    async function escrowEvent(name, data, index) {
+    async function escrowEvent(name, data, index, contract = deployment.ConsultationEscrow, hash = txHash) {
       await db.query(
         `INSERT INTO chain_events (chain_id, contract, block_number, block_hash, tx_hash, log_index, name, data)
          VALUES ($1, $2, 1, $3, $3, $4, $5, $6)`,
-        [deployment.chainId, deployment.ConsultationEscrow.toLowerCase(), txHash, index, name, data],
+        [deployment.chainId, contract.toLowerCase(), hash, index, name, data],
       );
     }
     const verifyBooking = () => fetch(api + '/appointments', {
@@ -153,6 +154,15 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     assert.equal((await booking.json()).status, 'BOOKED');
     assert.deepEqual(await slots(), []);
     await escrowEvent('StatusChanged', { id: appointmentId, status: 3 }, 5);
+    const legacy = deployment.legacyEscrows[0].address;
+    await escrowEvent('SlotPublished', eventData, 3, legacy, legacyHash);
+    await escrowEvent('Booked', eventData, 4, legacy, legacyHash);
+    const historyResponse = await fetch(api + '/appointments', { headers: ownerHeaders });
+    assert.equal(historyResponse.status, 200);
+    const historyByContract = Object.fromEntries((await historyResponse.json()).map((entry) => [entry.escrow, entry.status]));
+    assert.deepEqual(historyByContract, {
+      [legacy.toLowerCase()]: 'BOOKED', [deployment.ConsultationEscrow.toLowerCase()]: 'CANCELLED',
+    });
     assert.equal((await (await verifyBooking()).json()).status, 'CANCELLED');
     assert.deepEqual(await slots(), [{ slotId: txHash, slotStart, amountWei: '42' }]);
     const context = { patient: patient.address, recordId };
@@ -304,7 +314,7 @@ test('wallet sessions enforce profile and grant checks throughout the encrypted 
     rpc.close();
     const wallets = [wallet, patient, otherDoctor].map((account) => account.address.toLowerCase());
     try {
-      await db.query('DELETE FROM chain_events WHERE tx_hash = $1', [txHash]);
+      await db.query('DELETE FROM chain_events WHERE tx_hash = ANY($1::text[])', [[txHash, legacyHash]]);
       await db.query('DELETE FROM record_access_log WHERE record_id = $1', [recordId]);
       await db.query('DELETE FROM records WHERE id = ANY($1::uuid[])', [[recordId, doctorRecordId]]);
       await db.query('DELETE FROM "users" WHERE wallet = ANY($1::text[])', [wallets]);
