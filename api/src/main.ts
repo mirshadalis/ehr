@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AuthModule, sessionCookie, webOrigin } from './auth.js';
 import { ProfileModule } from './profile.js';
@@ -21,7 +22,8 @@ class AppController {
 class AppModule {}
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  if (process.env.API_TRUST_PROXY === '1') app.set('trust proxy', 1);
   app.enableShutdownHooks();
   app.enableCors({ origin: webOrigin().origin, credentials: true });
   const openApi = new DocumentBuilder()

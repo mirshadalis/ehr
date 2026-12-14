@@ -1,0 +1,30 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY api/package.json api/
+COPY contracts/package.json contracts/
+COPY web/package.json web/
+RUN npm ci --workspace web --include-workspace-root
+COPY web/app web/app
+COPY web/lib web/lib
+COPY web/public web/public
+COPY web/tsconfig.json web/
+COPY contracts/abi contracts/abi
+ARG NEXT_PUBLIC_API_ORIGIN=/api
+ENV NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN} NEXT_TELEMETRY_DISABLED=1
+RUN npm run build --workspace web
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY package.json package-lock.json ./
+COPY api/package.json api/
+COPY contracts/package.json contracts/
+COPY web/package.json web/
+RUN npm ci --workspace web --omit=dev
+COPY --from=build /app/web/.next web/.next
+COPY --from=build /app/web/public web/public
+USER node
+WORKDIR /app/web
+EXPOSE 3000
+CMD ["node", "../node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0"]

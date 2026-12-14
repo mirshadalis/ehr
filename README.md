@@ -108,6 +108,19 @@ docker build -t ehr-api:local .
 Apply Prisma migrations before starting the API. Provide the database URL and other runtime settings as environment variables. In production, set an HTTPS `WEB_ORIGIN` and terminate HTTPS at your hosting platform or proxy. Publish port 3001 for the API and run the indexer from the same image with `node api/dist/indexer-runner.js` as its command. The indexer and API use the same database. The GitHub Actions workflow runs migrations and tests against an isolated PostgreSQL service.
 
 
+## Single-origin deployment
+
+`compose.production.yaml` runs the API, indexer, web app and Caddy. Caddy terminates HTTPS and forwards `/api/*` to the API, so browser requests and session cookies use the same HTTPS origin. The API and web containers are reachable through Caddy on the Compose network.
+
+Set a DNS record for the host and point `WEB_ORIGIN` at its public HTTPS origin without a path. Set `DATABASE_URL` to the hosted PostgreSQL connection string and supply the Base Sepolia and Pinata settings through your deployment environment or a private environment file. Apply the Prisma migrations to that database first. Keep TCP ports 80 and 443 reachable for Caddy.
+
+```sh
+docker compose --env-file /path/to/private.env -f compose.production.yaml build api web
+docker compose --env-file /path/to/private.env -f compose.production.yaml up -d --no-build
+```
+
+Open the site's `/status` page to check dependencies and indexer lag. A standalone web build can still use a separate API origin through `NEXT_PUBLIC_API_ORIGIN`.
+
 ## Local walkthrough
 
 1. Open the records page with a disposable Base Sepolia patient wallet. Create a profile and upload the sample vitals. Approve the wallet prompts to publish the encryption key and anchor the ciphertext digest.

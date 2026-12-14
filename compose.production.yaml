@@ -1,0 +1,43 @@
+services:
+  edge:
+    image: caddy:2
+    environment:
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set the public HTTPS web origin}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+
+  api:
+    image: ehr-api
+    build: .
+    environment: &backend
+      API_TRUST_PROXY: "1"
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set the public HTTPS web origin}
+      DATABASE_URL: ${DATABASE_URL:?Set the deployed PostgreSQL connection string}
+      BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:?Set a Base Sepolia RPC URL}
+      PINATA_JWT: ${PINATA_JWT:?Set the Pinata credential}
+      PINATA_GATEWAY_URL: ${PINATA_GATEWAY_URL:?Set the HTTPS Pinata gateway}
+    restart: unless-stopped
+
+  indexer:
+    image: ehr-api
+    pull_policy: never
+    command: ["node", "api/dist/indexer-runner.js"]
+    environment: *backend
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

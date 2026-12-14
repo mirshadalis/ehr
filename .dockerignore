@@ -15,3 +15,10 @@ contracts/**
 !web/
 web/**
 !web/package.json
+!web/tsconfig.json
+!web/app/
+!web/app/**
+!web/lib/
+!web/lib/**
+!web/public/
+!web/public/**
