@@ -1,16 +1,16 @@
 'use client';
 
+import { apiUrl } from '../../lib/api-url';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import styles from '../records/records.module.css';
 
-const api = process.env.NEXT_PUBLIC_API_ORIGIN ?? 'http://127.0.0.1:3001';
 const labels = { api: 'API', database: 'Database', rpc: 'Base Sepolia RPC', pinata: 'Pinata API', indexer: 'Indexer' };
 type Health = { services: Record<keyof typeof labels, 'up' | 'down'>; lagBlocks: string | null };
 
 async function fetchHealth(signal?: AbortSignal): Promise<Health> {
   const timeout = AbortSignal.timeout(8000);
-  const response = await fetch(new URL('/health', api), {
+  const response = await fetch(apiUrl('/health'), {
     cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok && response.status !== 503) throw new Error('Status request failed');

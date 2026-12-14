@@ -1,5 +1,6 @@
 'use client';
 
+import { apiUrl } from '../../lib/api-url';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { createWalletClient, custom, getAddress } from 'viem';
@@ -15,10 +16,9 @@ import { PatientRecords } from './patient-records';
 import { DoctorAccess } from './doctor-access';
 import styles from './records.module.css';
 
-const api = process.env.NEXT_PUBLIC_API_ORIGIN ?? 'http://127.0.0.1:3001';
 
 async function apiJson(path: string, init?: RequestInit) {
-  const response = await fetch(new URL(path, api), {
+  const response = await fetch(apiUrl(path), {
     ...init, credentials: 'include', cache: 'no-store',
   });
   if (!response.ok) throw new Error('Request failed (' + response.status + ')');
@@ -81,11 +81,11 @@ export default function RecordsPage() {
     const signature = await wallet.signMessage({ account, message });
     await apiJson('/auth/verify', json('POST', { message, signature }));
     const { profile } = await apiJson('/me');
-    const recordClient = new OwnerRecords(api, provider, getAddress(account));
+    const recordClient = new OwnerRecords(provider, getAddress(account));
     const canRead = profile?.status === 'ACTIVE' && ['PATIENT', 'DOCTOR'].includes(profile.role);
     const owned = canRead ? await recordClient.list() : [];
     setClient(recordClient);
-    setAppointmentWallet(new AppointmentWallet(api, provider, getAddress(account)));
+    setAppointmentWallet(new AppointmentWallet(provider, getAddress(account)));
     setAddress(account);
     setRole(profile?.role);
     setStatus(profile?.status);

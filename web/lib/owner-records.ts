@@ -1,3 +1,4 @@
+import { apiUrl } from './api-url';
 import { createWalletClient, custom, isAddressEqual, parseEventLogs } from 'viem';
 import type { Address, EIP1193Provider, Hex } from 'viem';
 import { baseSepolia } from 'viem/chains';
@@ -14,10 +15,10 @@ type Download = {
 };
 
 export class OwnerRecords {
-  constructor(private readonly api: string, private readonly provider: EIP1193Provider, private readonly account: Address) {}
+  constructor(private readonly provider: EIP1193Provider, private readonly account: Address) {}
 
   private async request(path = '', init?: RequestInit) {
-    const response = await fetch(new URL('/records' + path, this.api), {
+    const response = await fetch(apiUrl('/records' + path), {
       ...init, credentials: 'include', cache: 'no-store',
     });
     if (!response.ok) throw new Error('Records request failed (' + response.status + ')', { cause: response.status });
@@ -104,8 +105,7 @@ export class OwnerRecords {
   }
 
   async patients(after?: Address): Promise<{ patients: Address[]; nextCursor: Address | null }> {
-    const url = new URL('/doctor/patients', this.api);
-    if (after) url.searchParams.set('after', after);
+    const url = apiUrl('/doctor/patients' + (after ? '?' + new URLSearchParams({ after }) : ''));
     const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
     if (!response.ok) throw new Error('Patient list unavailable (' + response.status + ')');
     return response.json();

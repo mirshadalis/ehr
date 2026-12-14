@@ -1,3 +1,4 @@
+import { apiUrl } from './api-url';
 import { createWalletClient, custom, getAddress, parseAbi, toHex } from 'viem';
 import type { Address, EIP1193Provider, Hex } from 'viem';
 import { baseSepolia } from 'viem/chains';
@@ -23,10 +24,10 @@ export type Slot = { slotId: Hex; slotStart: string; amountWei: string };
 export type Appointment = Slot & { id: string; patient: Address; doctor: Address; status: string; transactionHash: Hex };
 
 export class AppointmentWallet {
-  constructor(private api: string, private provider: EIP1193Provider, readonly account: Address) {}
+  constructor(private provider: EIP1193Provider, readonly account: Address) {}
 
   private async request(path: string, init?: RequestInit) {
-    const response = await fetch(new URL(path, this.api), { ...init, credentials: 'include', cache: 'no-store' });
+    const response = await fetch(apiUrl(path), { ...init, credentials: 'include', cache: 'no-store' });
     if (!response.ok) {
       if (path === '/appointments' && init?.method === 'POST' && response.status === 409) {
         throw new Error('No finalized booking for this wallet and transaction hash yet');
