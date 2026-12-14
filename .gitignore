@@ -12,3 +12,4 @@ dist/
 coverage/
 *.tsbuildinfo
 .neon
+/.vercel-api/

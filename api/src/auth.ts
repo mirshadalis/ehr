@@ -33,7 +33,9 @@ function getCookie(req: Request, name: string) {
 }
 
 export function webOrigin() {
-  const url = new URL(process.env.WEB_ORIGIN ?? 'http://127.0.0.1:3000');
+  const vercelDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const fallback = vercelDomain ? 'https://' + vercelDomain : 'http://127.0.0.1:3000';
+  const url = new URL(process.env.WEB_ORIGIN ?? fallback);
   if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') {
     throw new Error('WEB_ORIGIN must use HTTPS in production');
   }
