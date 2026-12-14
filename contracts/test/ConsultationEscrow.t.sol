@@ -154,6 +154,54 @@ contract ConsultationEscrowTest {
         escrow.withdrawSlot(SLOT);
     }
 
+    function testPublishingRejectsSameAndAdjacentBucketOverlaps() public {
+        registry.verifyDoctor(DOCTOR);
+        uint64 start = uint64((block.timestamp / 30 minutes + 2) * 30 minutes + 10 minutes);
+        bytes32 earlier = bytes32(uint256(1));
+        bytes32 later = bytes32(uint256(2));
+
+        vm.prank(DOCTOR);
+        escrow.publishSlot(SLOT, start);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(earlier, start);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(earlier, start - 30 minutes + 1);
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(later, start + 30 minutes - 1);
+
+        vm.prank(DOCTOR);
+        escrow.publishSlot(earlier, start - 30 minutes);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(later, start + 30 minutes);
+    }
+
+    function testWithdrawalReleasesOnlyThePublishingDoctorsTime() public {
+        uint64 start = prepareBooking();
+        address colleague = address(0xD02);
+        vm.prank(colleague);
+        registry.applyDoctor();
+        registry.verifyDoctor(colleague);
+        vm.prank(colleague);
+        escrow.publishSlot(SLOT, start);
+
+        uint256 id = bookSlot(start);
+        vm.prank(PATIENT);
+        escrow.cancel(id);
+        bytes32 replacement = bytes32(uint256(1));
+        expectError(ConsultationEscrow.InvalidSlot.selector);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(replacement, start);
+
+        vm.prank(DOCTOR);
+        escrow.withdrawSlot(SLOT);
+        vm.prank(DOCTOR);
+        escrow.publishSlot(replacement, start);
+        require(escrow.slotStarts(colleague, SLOT) == start);
+    }
+
     function testCompletionPaysBookedFeeOnce() public {
         uint256 id = bookSlot(prepareBooking());
         vm.prank(DOCTOR);

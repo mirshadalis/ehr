@@ -5,6 +5,7 @@ import {EHRRegistry} from "./EHRRegistry.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 contract ConsultationEscrow is ReentrancyGuard {
+    uint256 private constant SLOT_DURATION = 30 minutes;
     enum Status { None, Booked, Completed, Cancelled, Claimed, Disputed }
 
     struct Appointment {
@@ -20,6 +21,8 @@ contract ConsultationEscrow is ReentrancyGuard {
     mapping(uint256 => Appointment) public appointments;
     mapping(address => mapping(bytes32 => bool)) public bookedSlots;
     mapping(address doctor => mapping(bytes32 slotId => uint64 start)) public slotStarts;
+
+    mapping(address doctor => mapping(uint256 bucket => uint64 start)) private slotBuckets;
 
     event SlotPublished(address indexed doctor, bytes32 indexed slotId, uint64 slotStart);
     event SlotWithdrawn(address indexed doctor, bytes32 indexed slotId);
@@ -57,12 +60,22 @@ contract ConsultationEscrow is ReentrancyGuard {
     function publishSlot(bytes32 slotId, uint64 slotStart) external {
         if (!registry.hasRole(registry.DOCTOR_ROLE(), msg.sender)) revert VerifiedDoctorRequired();
         if (slotStart <= block.timestamp || slotStarts[msg.sender][slotId] != 0) revert InvalidSlot();
+        uint256 bucket = uint256(slotStart) / SLOT_DURATION;
+        // At most one slot can start in each bucket. Only the adjacent buckets can intersect it.
+        if (slotBuckets[msg.sender][bucket] != 0) revert InvalidSlot();
+        uint256 previous = bucket == 0 ? 0 : slotBuckets[msg.sender][bucket - 1];
+        uint256 next = slotBuckets[msg.sender][bucket + 1];
+        if (previous != 0 && previous + SLOT_DURATION > slotStart) revert InvalidSlot();
+        if (next != 0 && uint256(slotStart) + SLOT_DURATION > next) revert InvalidSlot();
+        slotBuckets[msg.sender][bucket] = slotStart;
         slotStarts[msg.sender][slotId] = slotStart;
         emit SlotPublished(msg.sender, slotId, slotStart);
     }
 
     function withdrawSlot(bytes32 slotId) external {
-        if (slotStarts[msg.sender][slotId] == 0 || bookedSlots[msg.sender][slotId]) revert InvalidSlot();
+        uint64 start = slotStarts[msg.sender][slotId];
+        if (start == 0 || bookedSlots[msg.sender][slotId]) revert InvalidSlot();
+        delete slotBuckets[msg.sender][uint256(start) / SLOT_DURATION];
         delete slotStarts[msg.sender][slotId];
         emit SlotWithdrawn(msg.sender, slotId);
     }
