@@ -3,7 +3,7 @@ import { Header } from "@/components/layout/header";
 import { Sidebar } from "@/components/layout/sidebar";
 import { PortalGuard } from "@/components/ehr/portal-guard";
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default function PortalLayout({ children }: { children: React.ReactNode }) {
   return (
     <PortalGuard>
       <div className="flex h-screen overflow-hidden bg-background">
