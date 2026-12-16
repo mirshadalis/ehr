@@ -1,4 +1,3 @@
-/EHR_PROJECT.md
 node_modules/
 .env*
 !.env.example
