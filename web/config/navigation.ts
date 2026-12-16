@@ -67,6 +67,7 @@ export const adminNavigation: NavGroup[] = [
     label: "Administration",
     items: [
       { title: "Approvals & Disputes", href: "/admin", icon: ShieldCheck },
+      { title: "Appointment Calendar", href: "/appointments", icon: CalendarClock },
       { title: "Service Status", href: "/status", icon: Activity },
     ],
   },

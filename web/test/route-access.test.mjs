@@ -57,13 +57,13 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
 
   // ADMIN
   assert.equal(canAccess('ADMIN', '/admin'), true);
+  assert.equal(canAccess('ADMIN', '/appointments'), true);
   assert.equal(canAccess('ADMIN', '/status'), true);
   assert.equal(canAccess('ADMIN', '/profile'), true);
   assert.equal(canAccess('ADMIN', '/logs'), true);
   assert.equal(canAccess('ADMIN', '/dashboard'), false);
   assert.equal(canAccess('ADMIN', '/records'), false);
   assert.equal(canAccess('ADMIN', '/doctor'), false);
-  assert.equal(canAccess('ADMIN', '/appointments'), false);
 
   // PENDING
   assert.equal(canAccess('PENDING', '/dashboard'), true);
