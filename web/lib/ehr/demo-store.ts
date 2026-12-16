@@ -1,0 +1,1295 @@
+import { formatEther, parseEther, toHex } from "viem";
+import type { Address, Hex } from "viem";
+import fitbitSampleJson from "@/public/samples/fitbit-vitals.json";
+import { normalizeTag, type ActivityLogEntry, type LogRoleScope } from "./activity-logs";
+import type { Appointment, Slot } from "./appointment-wallet";
+import { validateClinicalFileBytes } from "./file-validation";
+import {
+  detectDocumentPreview,
+  extensionForMime,
+  triggerBlobDownload,
+} from "./preview-detect";
+import type { DecryptedPreview, OwnerRecord } from "./owner-records";
+import { shortAddress } from "./wallet-encryption";
+
+const FITBIT_SAMPLE_SERIALIZED = JSON.stringify(fitbitSampleJson, null, 2);
+
+export type DemoRole = "PATIENT" | "DOCTOR" | "ADMIN";
+
+export type DemoCredential = {
+  role: DemoRole;
+  email: string;
+  password: string;
+  name: string;
+  wallet: Address;
+  registrationNumber?: string;
+};
+
+export const DEMO_CREDENTIALS: DemoCredential[] = [
+  {
+    role: "PATIENT",
+    email: "patient@demo.ehr",
+    password: "patient123",
+    name: "Alex Rivera",
+    wallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+  },
+  {
+    role: "DOCTOR",
+    email: "doctor@demo.ehr",
+    password: "doctor123",
+    name: "Dr. Elena Vasquez",
+    wallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    registrationNumber: "MED-2026-00412",
+  },
+  {
+    role: "ADMIN",
+    email: "admin@demo.ehr",
+    password: "admin123",
+    name: "Morgan Chen",
+    wallet: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  },
+];
+
+type StoredDemoRecord = OwnerRecord & {
+  patient: Address;
+  author: Address;
+  transactionHash: Hex;
+  text: string;
+  rawBytes?: Uint8Array;
+  mimeType?: string;
+  fileName?: string;
+  sharedWith: Address[];
+};
+
+type DemoDoctorRow = {
+  wallet: Address;
+  name: string;
+  registrationNumber: string | null;
+  status: "ACTIVE" | "PENDING" | "SUSPENDED";
+  feeWei: string;
+};
+
+const ACTIVE_ESCROW = "0xb01E5b179fEeA053bc1eeDe277563986286358DD" as Address;
+const LEGACY_ESCROW = "0xb47893CCD8f9ea828CBC3C64bBF0e0D7116CBBF1" as Address;
+
+let seq = 100;
+function mockHex(bytes = 32): Hex {
+  seq += 1;
+  const hex = seq.toString(16).padStart(bytes * 2, "a4c1");
+  return `0x${hex.slice(0, bytes * 2)}` as Hex;
+}
+
+export class DemoSandboxStore {
+  keyPublished = true;
+
+  doctors: DemoDoctorRow[] = [
+    {
+      wallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      name: "Dr. Elena Vasquez",
+      registrationNumber: "MED-2026-00412",
+      status: "ACTIVE",
+      feeWei: parseEther("0.005").toString(),
+    },
+    {
+      wallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      name: "Dr. Marcus Okafor",
+      registrationNumber: "MED-2026-00891",
+      status: "ACTIVE",
+      feeWei: parseEther("0.008").toString(),
+    },
+    {
+      wallet: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      name: "Dr. Hannah Sato",
+      registrationNumber: "MED-2026-00654",
+      status: "ACTIVE",
+      feeWei: parseEther("0.006").toString(),
+    },
+    {
+      wallet: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+      name: "Dr. Priya Nair",
+      registrationNumber: "MED-2026-01104",
+      status: "PENDING",
+      feeWei: parseEther("0.006").toString(),
+    },
+    {
+      wallet: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dd",
+      name: "Dr. Samuel Mensah",
+      registrationNumber: "MED-2026-01248",
+      status: "PENDING",
+      feeWei: parseEther("0.007").toString(),
+    },
+  ];
+
+  records: StoredDemoRecord[] = [
+    {
+      id: "9a81b2c3-1111-4000-8000-000000000001",
+      category: "lab-report",
+      createdAt: "2026-12-08T09:15:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      author: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      transactionHash: mockHex(32),
+      text: "Complete Blood Count & Metabolic Panel\nPatient: Alex Rivera (MRN-40219)\nDate: 2026-12-08\n\nHemoglobin: 14.2 g/dL (Ref: 13.5–17.5)\nWBC: 6.1 x10^9/L (Ref: 4.5–11.0)\nPlatelets: 242 x10^9/L (Ref: 150–400)\nFasting Glucose: 91 mg/dL (Ref: 70–99)\nHbA1c: 5.3% (Normal)\nLDL Cholesterol: 96 mg/dL",
+      mimeType: "text/plain",
+      fileName: "cbc-metabolic-panel.txt",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "4f72e1a9-2222-4000-8000-000000000002",
+      category: "prescription",
+      createdAt: "2026-12-10T14:30:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      author: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+      text: "ELECTRONIC PRESCRIPTION (e-Rx)\nPatient: Alex Rivera (MRN-40219)\nPrescriber: Dr. Elena Vasquez (MED-2026-00412)\n\nMedication: Vitamin D3 2000 IU\nDirections: Take 1 capsule orally once daily with food\nDuration: 90 days\nRefills: 3",
+      mimeType: "text/plain",
+      fileName: "vitamin-d3-prescription.txt",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "6c19d4e2-3333-4000-8000-000000000003",
+      category: "imaging",
+      createdAt: "2026-12-11T11:05:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      author: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      transactionHash: mockHex(32),
+      text: "RADIOLOGY REPORT — Chest X-Ray (PA & Lateral)\nPatient: Alex Rivera (MRN-40219)\n\nFindings:\n- Clear lung fields bilaterally without consolidation or effusion.\n- Normal cardiomediastinal silhouette.\n- No acute osseous abnormality.\n\nImpression: Normal chest radiograph.",
+      mimeType: "text/plain",
+      fileName: "chest-xray-report.txt",
+      sharedWith: [],
+    },
+    {
+      id: "2b55a8f1-4444-4000-8000-000000000004",
+      category: "clinical-note",
+      createdAt: "2026-12-13T16:45:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: false,
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      author: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      transactionHash: mockHex(32),
+      text: "Follow-up note: blood pressure and resting heart rate remain within target range.",
+      mimeType: "text/plain",
+      fileName: "followup-clinical-note.txt",
+      sharedWith: [],
+    },
+    {
+      id: "3e66b9a0-4545-4000-8000-000000000009",
+      category: "sample-vitals",
+      createdAt: "2026-12-14T07:30:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      author: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      transactionHash: mockHex(32),
+      text: FITBIT_SAMPLE_SERIALIZED,
+      mimeType: "application/json",
+      fileName: "fitbit-vitals.json",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "7d30c8e1-5555-4000-8000-000000000005",
+      category: "lab-report",
+      createdAt: "2026-12-12T10:10:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      author: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+      text: "Lipid Panel — Maya Lin\nTotal Cholesterol: 194 mg/dL\nLDL: 118 mg/dL (improving)\nHDL: 56 mg/dL\nTriglycerides: 112 mg/dL",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "8e41d9f2-6666-4000-8000-000000000006",
+      category: "prescription",
+      createdAt: "2026-12-12T10:35:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      author: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+      text: "e-Prescription — Maya Lin\nMedication: Lisinopril 10 mg PO daily\nRefills: 3\nPrescriber: Dr. Elena Vasquez",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "9f52e0a3-7777-4000-8000-000000000007",
+      category: "lab-report",
+      createdAt: "2026-12-14T08:40:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      author: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+      text: "Diabetes Panel — David Park\nHbA1c: 7.0% (down from 7.4%)\nFasting Glucose: 138 mg/dL\neGFR: 84 mL/min",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+    {
+      id: "af63f1b4-8888-4000-8000-000000000008",
+      category: "clinical-note",
+      createdAt: "2026-12-14T09:15:00.000Z",
+      ciphertextHash: mockHex(32),
+      confirmed: true,
+      patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      author: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+      text: "SOAP Encounter Note — David Park\nS: Mild tingling in feet at night, tolerating Empagliflozin well.\nO: BP 132/82, HR 75, Fasting glucose 138 mg/dL, HbA1c 7.0%.\nA: Type 2 Diabetes improving on dual therapy.\nP: Continue Metformin 500mg BID + Empagliflozin 10mg daily; repeat HbA1c in 3 months.",
+      sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+    },
+  ];
+
+  grants: {
+    name: "AccessGranted" | "AccessRevoked";
+    doctor: string;
+    expiresAt: string | null;
+    transactionHash: string;
+  }[] = [
+    {
+      name: "AccessGranted",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      expiresAt: String(Math.floor(Date.now() / 1000) + 86400 * 30),
+      transactionHash: mockHex(32),
+    },
+  ];
+
+  views: {
+    recordId: string;
+    doctor: string;
+    doctorName: string | null;
+    viewedAt: string;
+  }[] = [
+    {
+      recordId: "9a81b2c3-1111-4000-8000-000000000001",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      doctorName: "Dr. Elena Vasquez",
+      viewedAt: "2026-12-09T10:12:00.000Z",
+    },
+  ];
+
+  slotsByDoctor = new Map<string, Slot[]>([
+    [
+      "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC".toLowerCase(),
+      [
+        {
+          slotId: toHex(BigInt(1797501600), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2),
+          amountWei: parseEther("0.005").toString(),
+        },
+        {
+          slotId: toHex(BigInt(1797503400), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 1800),
+          amountWei: parseEther("0.005").toString(),
+        },
+      ],
+    ],
+    [
+      "0x90F79bf6EB2c4f870365E785982E1f101E93b906".toLowerCase(),
+      [
+        {
+          slotId: toHex(BigInt(1797588000), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3),
+          amountWei: parseEther("0.008").toString(),
+        },
+        {
+          slotId: toHex(BigInt(1797589800), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3 + 1800),
+          amountWei: parseEther("0.008").toString(),
+        },
+      ],
+    ],
+    [
+      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8".toLowerCase(),
+      [
+        {
+          slotId: toHex(BigInt(1797674401), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 7200),
+          amountWei: parseEther("0.006").toString(),
+        },
+        {
+          slotId: toHex(BigInt(1797676201), { size: 32 }),
+          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 4 + 3600),
+          amountWei: parseEther("0.006").toString(),
+        },
+      ],
+    ],
+  ]);
+
+  appointments: Appointment[] = [
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "14",
+      slotId: toHex(BigInt(1797674400), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 4),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "11",
+      slotId: toHex(BigInt(1797100000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 2),
+      amountWei: parseEther("0.008").toString(),
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      status: "DISPUTED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: LEGACY_ESCROW,
+      id: "7",
+      slotId: toHex(BigInt(1796500000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 9),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "COMPLETED",
+      transactionHash: mockHex(32),
+    },
+  ];
+
+  audit: { action: string; doctor: Address; transactionHash: string }[] = [
+    {
+      action: "DoctorVerified",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      transactionHash: mockHex(32),
+    },
+    {
+      action: "DoctorVerified",
+      doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      transactionHash: mockHex(32),
+    },
+  ];
+
+  activityLogs: ActivityLogEntry[] = [
+    {
+      id: "log-1014",
+      timestamp: "2026-12-16T15:10:00.000Z",
+      roleScope: "ADMIN",
+      category: "governance",
+      severity: "warning",
+      action: "DisputeEscalated",
+      title: "Escrow Dispute #11 Flagged for Admin Review",
+      adminRedactedTitle: "Escrow Dispute #11 Flagged for Admin Review",
+      detail: "Appointment #11 (0.008 ETH) frozen in escrow pending Pay Doctor or Refund Patient resolution.",
+      adminRedactedDetail: "Appointment #11 (0.008 ETH) frozen in escrow pending Pay Doctor or Refund Patient resolution.",
+      actorWallet: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      actorLabel: "Morgan Chen",
+      targetWallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      targetLabel: "Dr. Marcus Okafor",
+      resourceId: "appointment:#11",
+      txHash: mockHex(32),
+      tags: ["urgent", "billing"],
+    },
+    {
+      id: "log-1013",
+      timestamp: "2026-12-15T18:20:00.000Z",
+      roleScope: "PATIENT",
+      category: "appointments",
+      severity: "critical",
+      action: "AppointmentDisputed",
+      title: "Opened Dispute on Appointment #11",
+      adminRedactedTitle: "Escrow Dispute Opened (#11)",
+      detail: "Disputed 0.008 ETH consultation with Dr. Marcus Okafor; funds held in escrow.",
+      adminRedactedDetail: "Dispute submitted on escrow appointment #11 (0.008 ETH) with clinician 0x90F7…b906.",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      targetWallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      targetLabel: "Dr. Marcus Okafor",
+      resourceId: "appointment:#11",
+      txHash: mockHex(32),
+      tags: ["flagged", "billing"],
+    },
+    {
+      id: "log-1012",
+      timestamp: "2026-12-14T16:40:00.000Z",
+      roleScope: "PATIENT",
+      category: "appointments",
+      severity: "success",
+      action: "AppointmentBooked",
+      title: "Booked Consultation #14 with Dr. Elena Vasquez",
+      adminRedactedTitle: "Consultation Slot Booked (#14)",
+      detail: "Reserved 30-minute consultation slot for 0.005 Base Sepolia ETH on active escrow.",
+      adminRedactedDetail: "30-minute escrow slot booked (#14, 0.005 ETH) with clinician Dr. Elena Vasquez.",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      targetWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      targetLabel: "Dr. Elena Vasquez",
+      resourceId: "appointment:#14",
+      txHash: mockHex(32),
+      tags: ["billing"],
+    },
+    {
+      id: "log-1011",
+      timestamp: "2026-12-14T09:15:00.000Z",
+      roleScope: "DOCTOR",
+      category: "records",
+      severity: "success",
+      action: "RecordAnchored",
+      title: "Signed & Anchored SOAP Encounter Note for David Park",
+      adminRedactedTitle: "Clinician Anchored Record (clinical-note)",
+      detail: "Encrypted SOAP note (af63f1b4…) wrapped for doctor & patient and anchored on Base Sepolia.",
+      adminRedactedDetail: "Record af63f1b4-8888-4000-8000-000000000008 (category: clinical-note) anchored on EHRRegistry.",
+      actorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      actorLabel: "Dr. Elena Vasquez",
+      targetWallet: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      targetLabel: "David Park",
+      resourceId: "af63f1b4-8888-4000-8000-000000000008",
+      txHash: mockHex(32),
+      tags: ["reviewed"],
+    },
+    {
+      id: "log-1010",
+      timestamp: "2026-12-14T07:30:00.000Z",
+      roleScope: "PATIENT",
+      category: "records",
+      severity: "success",
+      action: "RecordAnchored",
+      title: "Encrypted & Anchored sample-vitals (fitbit-vitals.json)",
+      adminRedactedTitle: "Patient Anchored Encrypted Record (sample-vitals)",
+      detail: "7-day wearable telemetry encrypted locally with AES-256-GCM and anchored on-chain.",
+      adminRedactedDetail: "Ciphertext digest anchored on EHRRegistry for record 3e66b9a0-4545-4000-8000-000000000009 (category: sample-vitals).",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      resourceId: "3e66b9a0-4545-4000-8000-000000000009",
+      txHash: mockHex(32),
+      tags: ["audit-ready"],
+    },
+    {
+      id: "log-1009",
+      timestamp: "2026-12-13T16:45:00.000Z",
+      roleScope: "PATIENT",
+      category: "records",
+      severity: "warning",
+      action: "RecordUploaded",
+      title: "Uploaded clinical-note (Pending On-Chain Anchor)",
+      adminRedactedTitle: "Encrypted Record Uploaded (Pending Anchor)",
+      detail: "Ciphertext for followup-clinical-note.txt stored; awaiting on-chain EHRRegistry signature.",
+      adminRedactedDetail: "Ciphertext uploaded for record 2b55a8f1-4444-4000-8000-000000000004 (category: clinical-note); anchor pending.",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      resourceId: "2b55a8f1-4444-4000-8000-000000000004",
+      tags: ["flagged"],
+    },
+    {
+      id: "log-1008",
+      timestamp: "2026-12-12T10:35:00.000Z",
+      roleScope: "DOCTOR",
+      category: "records",
+      severity: "success",
+      action: "PrescriptionIssued",
+      title: "Issued e-Prescription (Lisinopril 10 mg) for Maya Lin",
+      adminRedactedTitle: "Clinician Anchored Record (prescription)",
+      detail: "Signed & encrypted e-Rx wrapped for patient Maya Lin (8e41d9f2…) on Base Sepolia.",
+      adminRedactedDetail: "Record 8e41d9f2-6666-4000-8000-000000000006 (category: prescription) anchored on EHRRegistry.",
+      actorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      actorLabel: "Dr. Elena Vasquez",
+      targetWallet: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      targetLabel: "Maya Lin",
+      resourceId: "8e41d9f2-6666-4000-8000-000000000006",
+      txHash: mockHex(32),
+      tags: ["compliance"],
+    },
+    {
+      id: "log-1007",
+      timestamp: "2026-12-11T14:00:00.000Z",
+      roleScope: "DOCTOR",
+      category: "appointments",
+      severity: "info",
+      action: "FeeUpdated",
+      title: "Updated Consultation Fee to 0.005 ETH",
+      adminRedactedTitle: "Clinician Updated Consultation Fee (0.005 ETH)",
+      detail: "Published consultation rate on active escrow contract 0xb01E…58DD.",
+      adminRedactedDetail: "Dr. Elena Vasquez updated escrow consultation rate to 0.005 Base Sepolia ETH.",
+      actorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      actorLabel: "Dr. Elena Vasquez",
+      txHash: mockHex(32),
+      tags: ["billing"],
+    },
+    {
+      id: "log-1006",
+      timestamp: "2026-12-10T14:30:00.000Z",
+      roleScope: "DOCTOR",
+      category: "records",
+      severity: "success",
+      action: "PrescriptionIssued",
+      title: "Issued e-Prescription (Vitamin D3) for Alex Rivera",
+      adminRedactedTitle: "Clinician Anchored Record (prescription)",
+      detail: "Encrypted prescription wrapped for patient & prescriber and anchored on-chain.",
+      adminRedactedDetail: "Record 4f72e1a9-2222-4000-8000-000000000002 (category: prescription) anchored on EHRRegistry.",
+      actorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      actorLabel: "Dr. Elena Vasquez",
+      targetWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      targetLabel: "Alex Rivera",
+      resourceId: "4f72e1a9-2222-4000-8000-000000000002",
+      txHash: mockHex(32),
+      tags: ["reviewed"],
+    },
+    {
+      id: "log-1005",
+      timestamp: "2026-12-09T10:12:00.000Z",
+      roleScope: "DOCTOR",
+      category: "access",
+      severity: "info",
+      action: "RecordViewed",
+      title: "Decrypted & Viewed Lab Report for Alex Rivera",
+      adminRedactedTitle: "Clinician Accessed Authorized Record (lab-report)",
+      detail: "Verified on-chain digest and decrypted cbc-metabolic-panel.txt in browser memory.",
+      adminRedactedDetail: "Authorized read event logged for record 9a81b2c3-1111-4000-8000-000000000001 (category: lab-report).",
+      actorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      actorLabel: "Dr. Elena Vasquez",
+      targetWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      targetLabel: "Alex Rivera",
+      resourceId: "9a81b2c3-1111-4000-8000-000000000001",
+      tags: ["compliance"],
+    },
+    {
+      id: "log-1004",
+      timestamp: "2026-12-08T11:00:00.000Z",
+      roleScope: "PATIENT",
+      category: "access",
+      severity: "success",
+      action: "AccessGranted",
+      title: "Granted 30-Day Record Access to Dr. Elena Vasquez",
+      adminRedactedTitle: "On-Chain Access Grant Issued (30 Days)",
+      detail: "Wrapped X25519 keys for lab-report, prescription, and sample-vitals records.",
+      adminRedactedDetail: "EHRRegistry AccessGranted emitted authorizing clinician Dr. Elena Vasquez for 30 days.",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      targetWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      targetLabel: "Dr. Elena Vasquez",
+      txHash: mockHex(32),
+      tags: ["compliance"],
+    },
+    {
+      id: "log-1003",
+      timestamp: "2026-12-07T09:40:00.000Z",
+      roleScope: "PATIENT",
+      category: "appointments",
+      severity: "success",
+      action: "PaymentReleased",
+      title: "Completed Consultation #7 & Released 0.005 ETH",
+      adminRedactedTitle: "Escrow Appointment #7 Completed (0.005 ETH)",
+      detail: "Settled consultation #7 with Dr. Elena Vasquez on legacy escrow contract.",
+      adminRedactedDetail: "Escrow payout of 0.005 ETH released to Dr. Elena Vasquez for appointment #7.",
+      actorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      actorLabel: "Alex Rivera",
+      targetWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      targetLabel: "Dr. Elena Vasquez",
+      resourceId: "appointment:#7",
+      txHash: mockHex(32),
+      tags: ["billing", "reviewed"],
+    },
+    {
+      id: "log-1002",
+      timestamp: "2026-12-05T15:20:00.000Z",
+      roleScope: "ADMIN",
+      category: "governance",
+      severity: "success",
+      action: "DoctorVerified",
+      title: "Verified Dr. Marcus Okafor (MED-2026-00891)",
+      adminRedactedTitle: "Verified Dr. Marcus Okafor (MED-2026-00891)",
+      detail: "Approved clinician credential on EHRRegistry; status transitioned to ACTIVE.",
+      adminRedactedDetail: "Approved clinician credential on EHRRegistry; status transitioned to ACTIVE.",
+      actorWallet: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      actorLabel: "Morgan Chen",
+      targetWallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      targetLabel: "Dr. Marcus Okafor",
+      txHash: mockHex(32),
+      tags: ["compliance", "audit-ready"],
+    },
+    {
+      id: "log-1001",
+      timestamp: "2026-12-04T11:05:00.000Z",
+      roleScope: "ADMIN",
+      category: "governance",
+      severity: "success",
+      action: "DoctorVerified",
+      title: "Verified Dr. Elena Vasquez (MED-2026-00412)",
+      adminRedactedTitle: "Verified Dr. Elena Vasquez (MED-2026-00412)",
+      detail: "Approved clinician credential on EHRRegistry; status transitioned to ACTIVE.",
+      adminRedactedDetail: "Approved clinician credential on EHRRegistry; status transitioned to ACTIVE.",
+      actorWallet: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      actorLabel: "Morgan Chen",
+      targetWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      targetLabel: "Dr. Elena Vasquez",
+      txHash: mockHex(32),
+      tags: ["compliance", "audit-ready"],
+    },
+  ];
+
+  private resolveActorMeta(wallet: Address): { role: LogRoleScope; label: string } {
+    const cred = DEMO_CREDENTIALS.find((c) => c.wallet.toLowerCase() === wallet.toLowerCase());
+    if (cred) return { role: cred.role, label: cred.name };
+    const doc = this.doctors.find((d) => d.wallet.toLowerCase() === wallet.toLowerCase());
+    if (doc) return { role: "DOCTOR", label: doc.name };
+    return { role: "PATIENT", label: shortAddress(wallet, 5) };
+  }
+
+  pushLog(entry: Omit<ActivityLogEntry, "id" | "timestamp">): ActivityLogEntry {
+    seq += 1;
+    const created: ActivityLogEntry = {
+      ...entry,
+      id: `log-${Date.now()}-${seq}`,
+      timestamp: new Date().toISOString(),
+    };
+    this.activityLogs.unshift(created);
+    return created;
+  }
+
+  addLogTag(logId: string, rawTag: string): string | null {
+    const tag = normalizeTag(rawTag);
+    if (!tag) return null;
+    const entry = this.activityLogs.find((l) => l.id === logId);
+    if (!entry) return null;
+    if (!entry.tags.includes(tag)) {
+      entry.tags = [...entry.tags, tag];
+    }
+    return tag;
+  }
+
+  removeLogTag(logId: string, tag: string): void {
+    const entry = this.activityLogs.find((l) => l.id === logId);
+    if (!entry) return;
+    entry.tags = entry.tags.filter((t) => t !== tag);
+  }
+
+  recordProfileUpdate(role: LogRoleScope, wallet: Address, newName: string): void {
+    this.pushLog({
+      roleScope: role,
+      category: "account",
+      severity: "info",
+      action: "ProfileUpdated",
+      title: `Updated display name to "${newName}"`,
+      adminRedactedTitle: role === "PATIENT" ? "Patient Account Metadata Updated" : `Updated display name (${shortAddress(wallet, 5)})`,
+      detail: `PATCH /me saved updated profile metadata for ${shortAddress(wallet, 6)}.`,
+      adminRedactedDetail: `Account metadata PATCH /me completed for wallet ${shortAddress(wallet, 5)}.`,
+      actorWallet: wallet,
+      actorLabel: newName,
+      tags: [],
+    });
+  }
+
+  createOwnerClient(account: Address) {
+    return {
+      list: async (patient?: Address): Promise<OwnerRecord[]> => {
+        const target = (patient ?? account).toLowerCase();
+        const isSelf = target === account.toLowerCase();
+        return this.records
+          .filter((r) => {
+            if (r.patient.toLowerCase() !== target) return false;
+            if (isSelf) return true;
+            return r.sharedWith.some((w) => w.toLowerCase() === account.toLowerCase());
+          })
+          .map(({ id, category, createdAt, ciphertextHash, confirmed }) => ({
+            id,
+            category,
+            createdAt,
+            ciphertextHash,
+            confirmed,
+          }));
+      },
+      upload: async (
+        file: File,
+        category: string,
+        patient: Address = account,
+        id = crypto.randomUUID().toString(),
+      ) => {
+        const fileCheck = await validateClinicalFileBytes(file);
+        if (!fileCheck.valid) throw new Error(fileCheck.error);
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(category)) {
+          throw new Error("Category must be 1–64 letters, numbers, hyphens, or underscores");
+        }
+        const rawBytes = new Uint8Array(await file.arrayBuffer());
+        let text = `Uploaded file: ${file.name} (${file.size} bytes)`;
+        const lowerName = file.name.toLowerCase();
+        const inferredMime = lowerName.endsWith(".pdf")
+          ? "application/pdf"
+          : lowerName.endsWith(".png")
+            ? "image/png"
+            : lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")
+              ? "image/jpeg"
+              : lowerName.endsWith(".webp")
+                ? "image/webp"
+                : lowerName.endsWith(".json")
+                  ? "application/json"
+                  : lowerName.endsWith(".txt") ||
+                      lowerName.endsWith(".csv") ||
+                      lowerName.endsWith(".xml") ||
+                      lowerName.endsWith(".rtf")
+                    ? "text/plain"
+                    : "application/octet-stream";
+        const mime = file.type || inferredMime;
+        if (
+          mime.startsWith("text/") ||
+          mime.includes("json") ||
+          mime.includes("xml") ||
+          mime.includes("csv")
+        ) {
+          try {
+            text = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
+          } catch {
+            // Keep fallback summary for binary payloads
+          }
+        }
+        const ciphertextHash = mockHex(32);
+        const sharedWith: Address[] =
+          patient.toLowerCase() !== account.toLowerCase() ? [account] : [];
+        this.records.unshift({
+          id,
+          category,
+          createdAt: new Date().toISOString(),
+          ciphertextHash,
+          confirmed: false,
+          patient,
+          author: account,
+          transactionHash: mockHex(32),
+          text,
+          rawBytes,
+          mimeType: mime,
+          fileName: file.name,
+          sharedWith,
+        });
+        const actor = this.resolveActorMeta(account);
+        const isOnBehalf = patient.toLowerCase() !== account.toLowerCase();
+        this.pushLog({
+          roleScope: actor.role,
+          category: "records",
+          severity: "info",
+          action: "RecordUploaded",
+          title: `Uploaded ${category} (${file.name})`,
+          adminRedactedTitle: `Encrypted Record Uploaded (${category})`,
+          detail: isOnBehalf
+            ? `Uploaded ${file.name} (${file.size} B) encrypted for patient ${shortAddress(patient, 5)}.`
+            : `Encrypted ${file.name} (${file.size} B) in browser; pending on-chain anchor.`,
+          adminRedactedDetail: `Ciphertext uploaded for record ${id} (category: ${category}); pending anchor.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: isOnBehalf ? patient : undefined,
+          resourceId: id,
+          tags: [],
+        });
+        return { id, patient, ciphertextHash };
+      },
+      anchor: async (
+        ciphertextHash: Hex,
+        patient?: Address,
+        onSubmitted?: (txHash: Hex) => void,
+      ): Promise<Hex> => {
+        const tx = mockHex(32);
+        onSubmitted?.(tx);
+        const rec = this.records.find((r) => r.ciphertextHash === ciphertextHash);
+        if (rec) {
+          rec.confirmed = true;
+          rec.transactionHash = tx;
+        }
+        const actor = this.resolveActorMeta(account);
+        const targetPatient = patient ?? rec?.patient;
+        const isOnBehalf = Boolean(
+          targetPatient && targetPatient.toLowerCase() !== account.toLowerCase(),
+        );
+        this.pushLog({
+          roleScope: actor.role,
+          category: "records",
+          severity: "success",
+          action: "RecordAnchored",
+          title: `Anchored ${rec?.category ?? "record"} on Base Sepolia`,
+          adminRedactedTitle: `Record Digest Anchored (${rec?.category ?? "record"})`,
+          detail: `On-chain SHA-256 digest confirmed for ${rec?.fileName ?? rec?.id ?? "record"}.`,
+          adminRedactedDetail: `EHRRegistry RecordAdded confirmed for record ${rec?.id ?? "unknown"} (category: ${rec?.category ?? "record"}).`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: isOnBehalf ? targetPatient : undefined,
+          resourceId: rec?.id,
+          txHash: tx,
+          tags: [],
+        });
+        return tx;
+      },
+      preview: async (id: string, patient: Address = account): Promise<DecryptedPreview> => {
+        const rec = this.records.find((r) => r.id === id);
+        if (!rec) throw new Error("Record not found");
+        if (patient.toLowerCase() !== account.toLowerCase()) {
+          const doc = this.doctors.find((d) => d.wallet.toLowerCase() === account.toLowerCase());
+          this.views.unshift({
+            recordId: id,
+            doctor: account,
+            doctorName: doc?.name ?? null,
+            viewedAt: new Date().toISOString(),
+          });
+          this.pushLog({
+            roleScope: "DOCTOR",
+            category: "access",
+            severity: "info",
+            action: "RecordViewed",
+            title: `Previewed ${rec.category} (${rec.fileName ?? id.slice(0, 8)})`,
+            adminRedactedTitle: `Clinician Accessed Authorized Record (${rec.category})`,
+            detail: `Decrypted & verified ${rec.category} for patient ${shortAddress(patient, 5)} in memory.`,
+            adminRedactedDetail: `Authorized record read logged for record ${id} (category: ${rec.category}).`,
+            actorWallet: account,
+            actorLabel: doc?.name ?? shortAddress(account, 5),
+            targetWallet: patient,
+            resourceId: id,
+            tags: [],
+          });
+        }
+        const bytes = rec.rawBytes ?? new TextEncoder().encode(rec.text);
+        return detectDocumentPreview({
+          id: rec.id,
+          category: rec.category,
+          bytes,
+          transactionHash: rec.transactionHash,
+          author: rec.author,
+          fileName: rec.fileName,
+          mimeHint: rec.mimeType,
+        });
+      },
+      download: async (id: string): Promise<Uint8Array> => {
+        const rec = this.records.find((r) => r.id === id);
+        if (!rec) throw new Error("Record not found");
+        return rec.rawBytes ?? new TextEncoder().encode(rec.text);
+      },
+      saveDownload: async (id: string) => {
+        const rec = this.records.find((r) => r.id === id);
+        if (!rec) throw new Error("Record not found");
+        const bytes = rec.rawBytes ?? new TextEncoder().encode(rec.text);
+        const detected = detectDocumentPreview({
+          id: rec.id,
+          category: rec.category,
+          bytes,
+          transactionHash: rec.transactionHash,
+          author: rec.author,
+          fileName: rec.fileName,
+          mimeHint: rec.mimeType,
+        });
+        try {
+          const ext = extensionForMime(detected.mimeType, detected.kind);
+          const fileName = detected.fileName ?? `${rec.category}-${id.slice(0, 8)}${ext}`;
+          triggerBlobDownload(bytes, fileName, detected.mimeType);
+        } finally {
+          if (detected.objectUrl) URL.revokeObjectURL(detected.objectUrl);
+        }
+      },
+      remove: async (id: string) => {
+        const rec = this.records.find((r) => r.id === id);
+        this.records = this.records.filter((r) => r.id !== id);
+        const actor = this.resolveActorMeta(account);
+        this.pushLog({
+          roleScope: actor.role,
+          category: "records",
+          severity: "warning",
+          action: "RecordDeleted",
+          title: `Deleted ${rec?.category ?? "record"} (${rec?.fileName ?? id.slice(0, 8)})`,
+          adminRedactedTitle: `Encrypted Record Deleted (${rec?.category ?? "record"})`,
+          detail: `Permanently removed record ${id} and revoked associated shared keys.`,
+          adminRedactedDetail: `Record ${id} (category: ${rec?.category ?? "record"}) purged and wrapped keys revoked.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          resourceId: id,
+          tags: [],
+        });
+      },
+      grant: async (doctor: Address, expiresAt: bigint): Promise<Hex> => {
+        const tx = mockHex(32);
+        this.grants.unshift({
+          name: "AccessGranted",
+          doctor,
+          expiresAt: expiresAt.toString(),
+          transactionHash: tx,
+        });
+        const actor = this.resolveActorMeta(account);
+        const target = this.resolveActorMeta(doctor);
+        this.pushLog({
+          roleScope: "PATIENT",
+          category: "access",
+          severity: "success",
+          action: "AccessGranted",
+          title: `Granted Record Access to ${target.label}`,
+          adminRedactedTitle: `On-Chain Access Grant Issued`,
+          detail: `Authorized ${target.label} (${shortAddress(doctor, 5)}) until ${new Date(Number(expiresAt) * 1000).toLocaleDateString()}.`,
+          adminRedactedDetail: `EHRRegistry AccessGranted emitted for clinician ${target.label} (${shortAddress(doctor, 5)}).`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: doctor,
+          targetLabel: target.label,
+          txHash: tx,
+          tags: [],
+        });
+        return tx;
+      },
+      shareKey: async (id: string, doctor: Address) => {
+        const rec = this.records.find((r) => r.id === id);
+        if (rec && !rec.sharedWith.some((w) => w.toLowerCase() === doctor.toLowerCase())) {
+          rec.sharedWith.push(doctor);
+        }
+      },
+      revoke: async (doctor: Address): Promise<Hex> => {
+        const tx = mockHex(32);
+        this.grants.unshift({
+          name: "AccessRevoked",
+          doctor,
+          expiresAt: null,
+          transactionHash: tx,
+        });
+        for (const rec of this.records) {
+          rec.sharedWith = rec.sharedWith.filter((w) => w.toLowerCase() !== doctor.toLowerCase());
+        }
+        const actor = this.resolveActorMeta(account);
+        const target = this.resolveActorMeta(doctor);
+        this.pushLog({
+          roleScope: "PATIENT",
+          category: "access",
+          severity: "warning",
+          action: "AccessRevoked",
+          title: `Revoked Access for ${target.label}`,
+          adminRedactedTitle: `On-Chain Access Grant Revoked`,
+          detail: `Ended access and purged wrapped keys for ${target.label} (${shortAddress(doctor, 5)}).`,
+          adminRedactedDetail: `EHRRegistry AccessRevoked emitted for clinician ${target.label} (${shortAddress(doctor, 5)}).`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: doctor,
+          targetLabel: target.label,
+          txHash: tx,
+          tags: [],
+        });
+        return tx;
+      },
+      removeSharedKeys: async (doctor: Address) => {
+        for (const rec of this.records) {
+          rec.sharedWith = rec.sharedWith.filter((w) => w.toLowerCase() !== doctor.toLowerCase());
+        }
+      },
+      patients: async (): Promise<{ patients: Address[]; nextCursor: Address | null }> => {
+        return {
+          patients: [
+            "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+            "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+            "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+          ],
+          nextCursor: null,
+        };
+      },
+      publishKey: async () => {
+        this.keyPublished = true;
+        const pub = mockHex(32);
+        const actor = this.resolveActorMeta(account);
+        this.pushLog({
+          roleScope: actor.role,
+          category: "account",
+          severity: "success",
+          action: "EncryptionKeyPublished",
+          title: "Verified On-Chain X25519 Encryption Key",
+          adminRedactedTitle: "Account X25519 Public Key Published",
+          detail: `Public encryption key verified on EHRRegistry for ${shortAddress(account, 6)}.`,
+          adminRedactedDetail: `X25519 public key publication confirmed for wallet ${shortAddress(account, 5)}.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          txHash: pub,
+          tags: [],
+        });
+        return pub;
+      },
+      applyDoctor: async () => mockHex(32),
+      reviewDoctor: async (doctor: Address, approve: boolean): Promise<Hex> => {
+        const tx = mockHex(32);
+        const row = this.doctors.find((d) => d.wallet.toLowerCase() === doctor.toLowerCase());
+        if (row) row.status = approve ? "ACTIVE" : "SUSPENDED";
+        this.audit.unshift({
+          action: approve ? "DoctorVerified" : "DoctorSuspended",
+          doctor,
+          transactionHash: tx,
+        });
+        const actor = this.resolveActorMeta(account);
+        this.pushLog({
+          roleScope: "ADMIN",
+          category: "governance",
+          severity: approve ? "success" : "critical",
+          action: approve ? "DoctorVerified" : "DoctorSuspended",
+          title: `${approve ? "Verified" : "Suspended"} ${row?.name ?? shortAddress(doctor, 5)}`,
+          adminRedactedTitle: `${approve ? "Verified" : "Suspended"} ${row?.name ?? shortAddress(doctor, 5)}`,
+          detail: `Updated EHRRegistry clinician status to ${approve ? "ACTIVE" : "SUSPENDED"}.`,
+          adminRedactedDetail: `Updated EHRRegistry clinician status to ${approve ? "ACTIVE" : "SUSPENDED"}.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: doctor,
+          targetLabel: row?.name ?? shortAddress(doctor, 5),
+          txHash: tx,
+          tags: ["compliance"],
+        });
+        return tx;
+      },
+    };
+  }
+
+  createAppointmentWallet(account: Address) {
+    return {
+      account,
+      getFee: async (doctor: Address = account) => {
+        const doc = this.doctors.find((d) => d.wallet.toLowerCase() === doctor.toLowerCase());
+        return doc
+          ? { amountWei: BigInt(doc.feeWei), configured: true }
+          : { amountWei: BigInt(0), configured: false };
+      },
+      slots: async (doctor: Address): Promise<Slot[]> => {
+        return this.slotsByDoctor.get(doctor.toLowerCase()) ?? [];
+      },
+      appointments: async (): Promise<Appointment[]> => {
+        return this.appointments.filter(
+          (a) =>
+            a.patient.toLowerCase() === account.toLowerCase() ||
+            a.doctor.toLowerCase() === account.toLowerCase(),
+        );
+      },
+      verify: async (txHash: Hex): Promise<Appointment> => {
+        const found = this.appointments.find(
+          (a) => a.transactionHash.toLowerCase() === txHash.toLowerCase(),
+        );
+        if (!found) throw new Error("Booking not found for that hash");
+        return found;
+      },
+      setFee: async (amount: bigint): Promise<Hex> => {
+        const doc = this.doctors.find((d) => d.wallet.toLowerCase() === account.toLowerCase());
+        if (doc) doc.feeWei = amount.toString();
+        const existing = this.slotsByDoctor.get(account.toLowerCase()) ?? [];
+        this.slotsByDoctor.set(
+          account.toLowerCase(),
+          existing.map((s) => ({ ...s, amountWei: amount.toString() })),
+        );
+        const tx = mockHex(32);
+        const ethDisplay = formatEther(amount);
+        this.pushLog({
+          roleScope: "DOCTOR",
+          category: "appointments",
+          severity: "info",
+          action: "FeeUpdated",
+          title: `Updated Consultation Fee to ${ethDisplay} ETH`,
+          adminRedactedTitle: `Clinician Updated Consultation Fee (${ethDisplay} ETH)`,
+          detail: `Published rate ${ethDisplay} Base Sepolia ETH on escrow ${shortAddress(ACTIVE_ESCROW, 4)}.`,
+          adminRedactedDetail: `${doc?.name ?? shortAddress(account, 5)} updated consultation fee to ${ethDisplay} ETH.`,
+          actorWallet: account,
+          actorLabel: doc?.name ?? shortAddress(account, 5),
+          txHash: tx,
+          tags: ["billing"],
+        });
+        return tx;
+      },
+      publish: async (start: bigint): Promise<Hex> => {
+        const doc = this.doctors.find((d) => d.wallet.toLowerCase() === account.toLowerCase());
+        const existing = this.slotsByDoctor.get(account.toLowerCase()) ?? [];
+        existing.push({
+          slotId: toHex(start, { size: 32 }),
+          slotStart: start.toString(),
+          amountWei: doc?.feeWei ?? parseEther("0.005").toString(),
+        });
+        this.slotsByDoctor.set(account.toLowerCase(), existing);
+        const tx = mockHex(32);
+        this.pushLog({
+          roleScope: "DOCTOR",
+          category: "appointments",
+          severity: "success",
+          action: "SlotPublished",
+          title: `Published 30-Minute Availability Slot`,
+          adminRedactedTitle: `Clinician Published Availability Slot`,
+          detail: `Slot opens ${new Date(Number(start) * 1000).toLocaleString()}.`,
+          adminRedactedDetail: `${doc?.name ?? shortAddress(account, 5)} published 30-minute escrow slot.`,
+          actorWallet: account,
+          actorLabel: doc?.name ?? shortAddress(account, 5),
+          txHash: tx,
+          tags: [],
+        });
+        return tx;
+      },
+      withdraw: async (id: Hex): Promise<Hex> => {
+        const existing = this.slotsByDoctor.get(account.toLowerCase()) ?? [];
+        this.slotsByDoctor.set(
+          account.toLowerCase(),
+          existing.filter((s) => s.slotId !== id),
+        );
+        const tx = mockHex(32);
+        const doc = this.doctors.find((d) => d.wallet.toLowerCase() === account.toLowerCase());
+        this.pushLog({
+          roleScope: "DOCTOR",
+          category: "appointments",
+          severity: "info",
+          action: "SlotWithdrawn",
+          title: "Withdrew Open Consultation Slot",
+          adminRedactedTitle: "Clinician Withdrew Open Slot",
+          detail: `Removed slot ${id.slice(0, 12)}… from booking availability.`,
+          adminRedactedDetail: `${doc?.name ?? shortAddress(account, 5)} withdrew slot ${id.slice(0, 12)}….`,
+          actorWallet: account,
+          actorLabel: doc?.name ?? shortAddress(account, 5),
+          txHash: tx,
+          tags: [],
+        });
+        return tx;
+      },
+      book: async (doctor: Address, slot: Slot): Promise<Hex> => {
+        const tx = mockHex(32);
+        const existing = this.slotsByDoctor.get(doctor.toLowerCase()) ?? [];
+        this.slotsByDoctor.set(
+          doctor.toLowerCase(),
+          existing.filter((s) => s.slotId !== slot.slotId),
+        );
+        seq += 1;
+        const bookingId = String(seq);
+        this.appointments.unshift({
+          escrow: ACTIVE_ESCROW,
+          id: bookingId,
+          slotId: slot.slotId,
+          slotStart: slot.slotStart,
+          amountWei: slot.amountWei,
+          patient: account,
+          doctor,
+          status: "BOOKED",
+          transactionHash: tx,
+        });
+        const actor = this.resolveActorMeta(account);
+        const target = this.resolveActorMeta(doctor);
+        const ethDisplay = formatEther(BigInt(slot.amountWei));
+        this.pushLog({
+          roleScope: "PATIENT",
+          category: "appointments",
+          severity: "success",
+          action: "AppointmentBooked",
+          title: `Booked Consultation #${bookingId} with ${target.label}`,
+          adminRedactedTitle: `Consultation Slot Booked (#${bookingId})`,
+          detail: `Locked ${ethDisplay} Base Sepolia ETH on escrow for ${new Date(Number(slot.slotStart) * 1000).toLocaleString()}.`,
+          adminRedactedDetail: `Escrow appointment #${bookingId} (${ethDisplay} ETH) booked with clinician ${target.label}.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: doctor,
+          targetLabel: target.label,
+          resourceId: `appointment:#${bookingId}`,
+          txHash: tx,
+          tags: ["billing"],
+        });
+        return tx;
+      },
+      resolve: async (appointment: Appointment, payDoctor: boolean): Promise<Hex> => {
+        const item = this.appointments.find(
+          (a) => a.id === appointment.id && a.escrow === appointment.escrow,
+        );
+        if (item) item.status = payDoctor ? "CLAIMED" : "CANCELLED";
+        const tx = mockHex(32);
+        const actor = this.resolveActorMeta(account);
+        const ethDisplay = formatEther(BigInt(appointment.amountWei));
+        this.pushLog({
+          roleScope: "ADMIN",
+          category: "governance",
+          severity: "success",
+          action: "DisputeResolved",
+          title: `Resolved Dispute #${appointment.id} (${payDoctor ? "Paid Doctor" : "Refunded Patient"})`,
+          adminRedactedTitle: `Resolved Dispute #${appointment.id} (${payDoctor ? "Paid Doctor" : "Refunded Patient"})`,
+          detail: `${payDoctor ? "Released" : "Refunded"} ${ethDisplay} Base Sepolia ETH on escrow ${shortAddress(appointment.escrow, 4)}.`,
+          adminRedactedDetail: `${payDoctor ? "Released" : "Refunded"} ${ethDisplay} Base Sepolia ETH on escrow ${shortAddress(appointment.escrow, 4)}.`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet: payDoctor ? appointment.doctor : appointment.patient,
+          resourceId: `appointment:#${appointment.id}`,
+          txHash: tx,
+          tags: ["billing", "compliance"],
+        });
+        return tx;
+      },
+      settle: async (
+        action: "complete" | "cancel" | "claim" | "dispute",
+        appointment: Appointment,
+      ): Promise<Hex> => {
+        const item = this.appointments.find(
+          (a) => a.id === appointment.id && a.escrow === appointment.escrow,
+        );
+        if (item) {
+          item.status =
+            action === "complete"
+              ? "COMPLETED"
+              : action === "cancel"
+                ? "CANCELLED"
+                : action === "claim"
+                  ? "CLAIMED"
+                  : "DISPUTED";
+        }
+        const tx = mockHex(32);
+        const actor = this.resolveActorMeta(account);
+        const ethDisplay = formatEther(BigInt(appointment.amountWei));
+        const actionName =
+          action === "complete"
+            ? "PaymentReleased"
+            : action === "cancel"
+              ? "AppointmentCancelled"
+              : action === "claim"
+                ? "EscrowClaimed"
+                : "AppointmentDisputed";
+        this.pushLog({
+          roleScope: actor.role,
+          category: "appointments",
+          severity: action === "dispute" ? "critical" : action === "cancel" ? "warning" : "success",
+          action: actionName,
+          title: `${action === "complete" ? "Released Payment" : action === "claim" ? "Claimed Escrow" : action === "cancel" ? "Cancelled" : "Disputed"} Appointment #${appointment.id}`,
+          adminRedactedTitle: `Escrow ${actionName} (#${appointment.id})`,
+          detail: `Settled ${ethDisplay} Base Sepolia ETH on appointment #${appointment.id}.`,
+          adminRedactedDetail: `Escrow transition ${actionName} executed on appointment #${appointment.id} (${ethDisplay} ETH).`,
+          actorWallet: account,
+          actorLabel: actor.label,
+          targetWallet:
+            account.toLowerCase() === appointment.patient.toLowerCase()
+              ? appointment.doctor
+              : appointment.patient,
+          resourceId: `appointment:#${appointment.id}`,
+          txHash: tx,
+          tags: action === "dispute" ? ["flagged", "billing"] : ["billing"],
+        });
+        return tx;
+      },
+    };
+  }
+
+  handleApiJson<T>(path: string, init?: RequestInit): T {
+    if (path === "/doctors") {
+      return this.doctors
+        .filter((d) => d.status === "ACTIVE")
+        .map(({ wallet, name }) => ({ wallet, name })) as T;
+    }
+    if (path === "/access-history") {
+      return { grants: this.grants, views: this.views } as T;
+    }
+    if (path === "/admin/doctors") {
+      return this.doctors.map(({ wallet, name, registrationNumber, status }) => ({
+        wallet,
+        name,
+        registrationNumber,
+        status,
+      })) as T;
+    }
+    if (path === "/admin/users") {
+      return [
+        { role: "PATIENT", status: "ACTIVE", count: 18 },
+        {
+          role: "DOCTOR",
+          status: "ACTIVE",
+          count: this.doctors.filter((d) => d.status === "ACTIVE").length,
+        },
+        {
+          role: "DOCTOR",
+          status: "PENDING",
+          count: this.doctors.filter((d) => d.status === "PENDING").length,
+        },
+        { role: "ADMIN", status: "ACTIVE", count: 1 },
+      ] as T;
+    }
+    if (path === "/admin/audit") {
+      return this.audit as T;
+    }
+    if (path === "/admin/appointments/disputes") {
+      return this.appointments.filter((a) => a.status === "DISPUTED") as T;
+    }
+    if (path === "/me" && init?.method === "PATCH") {
+      return {} as T;
+    }
+    return [] as T;
+  }
+}
