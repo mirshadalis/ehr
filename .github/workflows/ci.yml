@@ -44,3 +44,4 @@ jobs:
       - run: npm run test:portal -w api
       - run: npm run test:crypto -w web
       - run: npm run test:vitals -w web
+      - run: npm run test:portal -w web

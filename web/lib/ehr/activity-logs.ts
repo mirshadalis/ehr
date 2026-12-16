@@ -1,5 +1,9 @@
 import type { Address, Hex } from "viem";
-import { shortAddress } from "./wallet-encryption";
+
+function shortAddress(address: string, chars = 4): string {
+  if (!address || address.length < chars * 2 + 4) return address;
+  return `${address.slice(0, chars + 2)}…${address.slice(-chars)}`;
+}
 
 export type LogRoleScope = "PATIENT" | "DOCTOR" | "ADMIN";
 export type LogCategory = "records" | "access" | "appointments" | "governance" | "account";

@@ -8,7 +8,8 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "next typegen && tsc --noEmit",
     "test:crypto": "node --test test/record-crypto.test.mjs",
-    "test:vitals": "node --test test/sample-vitals.test.mjs"
+    "test:vitals": "node --test test/sample-vitals.test.mjs",
+    "test:portal": "node --test test/route-access.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "^2.5.0",
