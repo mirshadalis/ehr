@@ -1,0 +1,340 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import deployment from '../../contracts/abi/base-sepolia.json' with { type: 'json' };
+import { createApp } from '../dist/app.js';
+import { Database } from '../dist/database.js';
+
+function sha256(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+test('portal telemetry, admin stats, system health, doctor profiles, and RBAC logs enforce auth and redaction', async () => {
+  const patientWallet = '0x1111111111111111111111111111111111111111';
+  const doctorWallet = '0x2222222222222222222222222222222222222222';
+  const adminWallet = '0x3333333333333333333333333333333333333333';
+  const revokedPatientWallet = '0x4444444444444444444444444444444444444444';
+
+  const patientToken = 'a'.repeat(64);
+  const doctorToken = 'b'.repeat(64);
+  const adminToken = 'c'.repeat(64);
+  const sessions = new Map([
+    [sha256(patientToken), patientWallet],
+    [sha256(doctorToken), doctorWallet],
+    [sha256(adminToken), adminWallet],
+  ]);
+
+  const users = new Map([
+    [patientWallet, { wallet: patientWallet, role: 'PATIENT', status: 'ACTIVE', name: 'Secret Patient Name' }],
+    [doctorWallet, { wallet: doctorWallet, role: 'DOCTOR', status: 'ACTIVE', name: 'Dr. Elena Vasquez' }],
+    [adminWallet, { wallet: adminWallet, role: 'ADMIN', status: 'ACTIVE', name: 'Registry Admin' }],
+  ]);
+
+  let rpcFail = false;
+  const rpc = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    if (rpcFail) {
+      res.writeHead(503).end();
+      return;
+    }
+    const { id, method, params } = JSON.parse(raw);
+    let result;
+    if (method === 'eth_chainId') {
+      result = '0x14a34';
+    } else if (method === 'eth_getBlockByNumber') {
+      result = { number: '0x4440000' }; // 71565312
+    } else if (method === 'eth_call') {
+      const callData = (params?.[0]?.data ?? '').toLowerCase();
+      const allowed = callData.includes(patientWallet.slice(2)) && callData.includes(doctorWallet.slice(2));
+      result = '0x' + '0'.repeat(63) + (allowed ? '1' : '0');
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+  await new Promise((resolve) => rpc.listen(0, '127.0.0.1', resolve));
+
+  process.env.DATABASE_URL ??= 'postgresql://ehr:ehr@127.0.0.1:5432/ehr';
+  process.env.WEB_ORIGIN = 'http://127.0.0.1:3000';
+  process.env.BASE_SEPOLIA_RPC_URL = `http://127.0.0.1:${rpc.address().port}`;
+  delete process.env.PINATA_JWT;
+  delete process.env.PINATA_GATEWAY_URL;
+
+  const app = await createApp();
+  const db = app.get(Database);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const txHash1 = '0x' + '1'.repeat(64);
+  const txHash2 = '0x' + '2'.repeat(64);
+  const recordId = '00000000-0000-4000-8000-000000000099';
+
+  db.query = async (sql, params = []) => {
+    const text = String(sql);
+    if (text.includes('FROM "auth_sessions"')) {
+      const wallet = sessions.get(params[0]);
+      return { rows: wallet ? [{ wallet }] : [], rowCount: wallet ? 1 : 0 };
+    }
+    if (text.includes('SELECT role FROM "users" WHERE wallet = $1 AND status = $2')) {
+      const user = users.get(params[0]);
+      return {
+        rows: user && user.status === params[1] ? [{ role: user.role }] : [],
+        rowCount: user && user.status === params[1] ? 1 : 0,
+      };
+    }
+    if (text.includes('SELECT role, status, name FROM users WHERE wallet = $1')) {
+      const user = users.get(params[0]);
+      return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
+    }
+    if (text.includes('r.author_wallet AS author') && text.includes('r.ciphertext_hash AS "ciphertextHash"')) {
+      return {
+        rows: [
+          {
+            id: recordId,
+            category: 'lab-report',
+            createdAt: new Date().toISOString(),
+            author: patientWallet,
+            ciphertextHash: '0x' + 'a'.repeat(64),
+            confirmed: true,
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    if (text.includes("name = 'AccessGranted'") && text.includes('SELECT DISTINCT lower(data->>\'patient\') AS wallet')) {
+      return {
+        rows: [{ wallet: patientWallet }, { wallet: revokedPatientWallet }],
+        rowCount: 2,
+      };
+    }
+    if (text.includes('WITH granted AS (SELECT unnest($1::text[]) AS wallet)')) {
+      return {
+        rows: [
+          {
+            wallet: patientWallet,
+            name: 'Secret Patient Name',
+            recordCount: 2,
+            confirmedCount: 1,
+            lastRecordAt: '2026-12-16T10:00:00.000Z',
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('SELECT role, status, count(*)::int AS count FROM users GROUP BY role, status')) {
+      return {
+        rows: [
+          { role: 'PATIENT', status: 'ACTIVE', count: 3 },
+          { role: 'DOCTOR', status: 'ACTIVE', count: 2 },
+          { role: 'DOCTOR', status: 'PENDING', count: 1 },
+          { role: 'ADMIN', status: 'ACTIVE', count: 1 },
+        ],
+        rowCount: 4,
+      };
+    }
+    if (text.includes('SELECT count(*)::int AS total FROM records WHERE deleted_at IS NULL')) {
+      return { rows: [{ total: 7 }], rowCount: 1 };
+    }
+    if (text.includes('SELECT doctor, "slotStart", "amountWei", status FROM (')) {
+      return {
+        rows: [
+          { doctor: doctorWallet, slotStart: String(nowSec - 3600), amountWei: '5000000000000000', status: 'COMPLETED' },
+          { doctor: doctorWallet, slotStart: String(nowSec + 3600), amountWei: '8000000000000000', status: 'BOOKED' },
+          { doctor: doctorWallet, slotStart: String(nowSec - 7200), amountWei: '6000000000000000', status: 'DISPUTED' },
+        ],
+        rowCount: 3,
+      };
+    }
+    if (text.includes('AS "openSlots"')) {
+      return { rows: [{ doctor: doctorWallet, openSlots: 4 }], rowCount: 1 };
+    }
+    if (text.includes('AS "feeWei"')) {
+      return { rows: [{ doctor: doctorWallet, feeWei: '5000000000000000' }], rowCount: 1 };
+    }
+    if (text.includes('SELECT * FROM (') && text.includes('ORDER BY "slotStart"::numeric DESC')) {
+      return {
+        rows: [
+          {
+            escrow: deployment.ConsultationEscrow.toLowerCase(),
+            id: '1',
+            patient: patientWallet,
+            doctor: doctorWallet,
+            slotId: '0x' + '5'.repeat(64),
+            slotStart: String(nowSec),
+            amountWei: '5000000000000000',
+            transactionHash: txHash1,
+            status: 'DISPUTED',
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('SELECT contract, last_block FROM indexer_state')) {
+      return {
+        rows: [
+          { contract: deployment.EHRRegistry.toLowerCase(), last_block: '71565300' },
+          { contract: deployment.ConsultationEscrow.toLowerCase(), last_block: '71565290' },
+          { contract: deployment.legacyEscrows[0].address.toLowerCase(), last_block: '71565310' },
+        ],
+        rowCount: 3,
+      };
+    }
+    if (text.includes("e.name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')")) {
+      return {
+        rows: [
+          {
+            name: 'DoctorVerified',
+            blockNumber: '71565200',
+            txHash: txHash2,
+            logIndex: 0,
+            doctor: doctorWallet,
+            doctorName: 'Dr. Elena Vasquez',
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    if (text.includes("name IN ('AccessGranted', 'AccessRevoked', 'RecordAdded')")) {
+      return {
+        rows: [
+          {
+            name: 'RecordAdded',
+            blockNumber: '71565205',
+            txHash: txHash2,
+            logIndex: 1,
+            data: { patient: patientWallet, author: patientWallet },
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL')) {
+      return {
+        rows: [
+          {
+            id: recordId,
+            category: 'lab-report',
+            createdAt: '2026-12-16T09:00:00.000Z',
+            author: patientWallet,
+            txHash: txHash1,
+          },
+        ],
+        rowCount: 1,
+      };
+    }
+    return { rows: [], rowCount: 0 };
+  };
+
+  await app.listen(0, '127.0.0.1');
+  const address = app.getHttpServer().address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    // 1. OpenAPI documents the new routes
+    const docsRes = await fetch(`${baseUrl}/docs-json`);
+    assert.equal(docsRes.status, 200);
+    const spec = await docsRes.json();
+    assert.ok(spec.paths['/logs']?.get);
+    assert.ok(spec.paths['/admin/stats']?.get);
+    assert.ok(spec.paths['/admin/appointments']?.get);
+    assert.ok(spec.paths['/admin/system']?.get);
+    assert.ok(spec.paths['/doctor/patients/profiles']?.get);
+
+    // 2. GET /records includes author wallet
+    const recsRes = await fetch(`${baseUrl}/records`, {
+      headers: { cookie: `ehr_session=${patientToken}` },
+    });
+    assert.equal(recsRes.status, 200);
+    const recs = await recsRes.json();
+    assert.equal(recs[0].author, patientWallet);
+
+    // 3. GET /doctor/patients/profiles enforces role + live grant + RPC fail-closed
+    assert.equal(
+      (await fetch(`${baseUrl}/doctor/patients/profiles`, { headers: { cookie: `ehr_session=${patientToken}` } })).status,
+      403,
+    );
+    const profilesRes = await fetch(`${baseUrl}/doctor/patients/profiles`, {
+      headers: { cookie: `ehr_session=${doctorToken}` },
+    });
+    assert.equal(profilesRes.status, 200);
+    const profiles = await profilesRes.json();
+    assert.equal(profiles.patients.length, 1);
+    assert.equal(profiles.patients[0].wallet, patientWallet);
+    assert.equal(profiles.patients[0].name, 'Secret Patient Name');
+    assert.equal(profiles.patients[0].recordCount, 2);
+
+    rpcFail = true;
+    assert.equal(
+      (await fetch(`${baseUrl}/doctor/patients/profiles`, { headers: { cookie: `ehr_session=${doctorToken}` } })).status,
+      503,
+    );
+    rpcFail = false;
+
+    // 4. GET /admin/stats & GET /admin/appointments enforce ADMIN role and return live aggregates
+    assert.equal(
+      (await fetch(`${baseUrl}/admin/stats`, { headers: { cookie: `ehr_session=${doctorToken}` } })).status,
+      403,
+    );
+    const statsRes = await fetch(`${baseUrl}/admin/stats`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(statsRes.status, 200);
+    const stats = await statsRes.json();
+    assert.equal(stats.totals.users, 7);
+    assert.equal(stats.totals.recordsStored, 7);
+    assert.equal(stats.totals.appointmentsTotal, 3);
+    assert.equal(stats.totals.openDisputes, 1);
+    assert.equal(stats.totals.escrowVolumeWei, '5000000000000000');
+    assert.equal(stats.dailyAppointments.length, 14);
+    assert.equal(stats.doctorMetrics[0].openSlots, 4);
+
+    const allApptsRes = await fetch(`${baseUrl}/admin/appointments`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(allApptsRes.status, 200);
+    assert.equal((await allApptsRes.json()).length, 1);
+
+    // 5. GET /admin/system enforces ADMIN role and reports per-contract lag
+    assert.equal(
+      (await fetch(`${baseUrl}/admin/system`, { headers: { cookie: `ehr_session=${patientToken}` } })).status,
+      403,
+    );
+    const sysRes = await fetch(`${baseUrl}/admin/system`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(sysRes.status, 200);
+    const sys = await sysRes.json();
+    assert.equal(sys.chainId, 84532);
+    assert.equal(sys.finalizedBlock, '71565312');
+    assert.equal(sys.lagBlocks, '22');
+    assert.equal(sys.services.indexer, 'up');
+    assert.equal(sys.contracts.length, 3);
+
+    // 6. GET /logs enforces session auth, role scoping, and strict ADMIN PHI redaction
+    assert.equal((await fetch(`${baseUrl}/logs`)).status, 401);
+
+    const patientLogsRes = await fetch(`${baseUrl}/logs`, {
+      headers: { cookie: `ehr_session=${patientToken}` },
+    });
+    assert.equal(patientLogsRes.status, 200);
+    const patientLogs = await patientLogsRes.json();
+    assert.ok(patientLogs.some((e) => e.action === 'RecordAnchored' && e.resourceId === recordId));
+
+    const adminLogsRes = await fetch(`${baseUrl}/logs`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(adminLogsRes.status, 200);
+    const adminLogs = await adminLogsRes.json();
+    assert.ok(adminLogs.some((e) => e.action === 'DoctorVerified'));
+    assert.ok(adminLogs.some((e) => e.action === 'AppointmentDISPUTED'));
+    assert.ok(adminLogs.some((e) => e.action === 'RecordAnchored'));
+    assert.equal(
+      JSON.stringify(adminLogs).includes('Secret Patient Name'),
+      false,
+      'Admin logs must never leak patient names (PHI redaction)',
+    );
+  } finally {
+    await app.close();
+    rpc.closeAllConnections();
+    rpc.close();
+  }
+});
