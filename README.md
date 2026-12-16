@@ -41,7 +41,7 @@ Apply the API database migrations with `npm exec -w api -- prisma migrate deploy
 
 With the API running, open [Swagger UI](http://127.0.0.1:3001/docs) or fetch the [OpenAPI JSON](http://127.0.0.1:3001/docs-json).
 
-Open [My records](http://127.0.0.1:3000/records) with the API, web app, and indexer running to try the synthetic owner workflow. Use the same hostname for the web app and API so the session cookie is available. For a custom API origin, set `NEXT_PUBLIC_API_ORIGIN` for the web app.
+Open the portal at [http://127.0.0.1:3000/](http://127.0.0.1:3000/) with the API, web app, and indexer running to try the synthetic wallet workflow, or visit [/test](http://127.0.0.1:3000/test) for the isolated offline clinic sandbox. The Next.js app proxies same-origin `/api/*` requests to `EHR_API_UPSTREAM` (defaulting to `http://127.0.0.1:3001` in local development) so HttpOnly session cookies stay on one origin. For a custom API origin, set `NEXT_PUBLIC_API_ORIGIN` or `EHR_API_UPSTREAM`.
 
 To index finalized Base Sepolia contract events, configure `BASE_SEPOLIA_RPC_URL`, apply the migrations, and run `npm run build -w api` followed by `npm run indexer -w api`. Append `-- --once` to catch up and exit. PostgreSQL stores the checkpoints across restarts. Run `npm run test:indexer -w api` to check restart and duplicate handling.
 
@@ -54,7 +54,7 @@ Start each app in its own terminal at the repository root.
 | Command | Expected response |
 | --- | --- |
 | `npm run dev:api` | [API](http://127.0.0.1:3001/) returns `{"service":"ehr-api","status":"ok"}` |
-| `npm run dev:web` | [Web app](http://127.0.0.1:3000/) displays **Blockchain EHR** |
+| `npm run dev:web` | [Web app](http://127.0.0.1:3000/) displays the **EHR** portal landing page |
 
 ```sh
 npm run lint
@@ -82,6 +82,24 @@ For the finalized API round trip, run `npm run test:records:live` with the local
 
 Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.
 
+
+## Integrated portal routes and telemetry API
+
+The `web` workspace hosts the full role-scoped Next.js 16 portal with same-origin `/api/[...path]` forwarding and optimistic server-side session gating (`web/proxy.ts`):
+
+- **Public & auth**: `/` (landing), `/login` (SIWE wallet sign-in), `/register` (patient onboarding & doctor application), `/test` (offline sandbox demo with isolated in-memory state).
+- **Patient portal**: `/dashboard`, `/records` (client-side AES-256-GCM vault with author-safe anchor retry and inline preview), `/access` (on-chain grants, X25519 key sharing, revocation), `/vitals` (encrypted Fitbit sample telemetry), `/doctors` (verified clinician directory), `/appointments` (escrow slot booking and settlement), `/profile`, `/logs`.
+- **Doctor workstation**: `/dashboard`, `/doctor` (granted patient roster, clinical records, SOAP notes, e-prescriptions), `/doctor/analytics` (patient-wise charts & decrypted vitals, with `/patient` redirecting here), `/appointments` (escrow fee and 30-minute slot management), `/profile`, `/logs`.
+- **Admin governance**: `/admin` (live stats, verification queue, doctor roster, escrow disputes, governance audit), `/status` (live backend dependency health and per-contract indexer checkpoints), `/profile`, `/logs` (system-wide audit log with server-side PHI redaction).
+
+Additional backend endpoints added for portal integration and telemetry (tested via `npm run test:portal -w api`):
+
+- `GET /records` — now includes `author` so pending anchor retries route only to the original uploader.
+- `GET /doctor/patients/profiles` — doctor-only live-grant-filtered roster returning patient display names and shared record counts.
+- `GET /admin/stats` — admin-only live aggregates (user counts, undeleted record count, 14-day booking trend, escrow volume, per-doctor slots/fees/volume).
+- `GET /admin/appointments` — admin-only list of indexed appointments across active and legacy escrows.
+- `GET /admin/system` — admin-only per-contract indexer checkpoints, finalized block height, per-contract lag, and probe latencies.
+- `GET /logs` — authenticated role-scoped activity/audit telemetry feed with strict server-side PHI redaction for administrators.
 
 ## Appointments, samples, and status
 
