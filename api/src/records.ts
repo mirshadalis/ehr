@@ -18,6 +18,7 @@ import { baseSepolia } from 'viem/chains';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
 const maxCiphertext = 10 * 1024 * 1024 + 16;
+const maxPendingPerAuthor = 20;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const accessAbi = parseAbi(['function hasAccess(address patient, address doctor) view returns (bool)']);
 
@@ -70,6 +71,7 @@ class RecordsController {
   constructor(private readonly db: Database) {}
 
   @Post()
+  @Header('Cache-Control', 'no-store')
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', {
@@ -105,6 +107,14 @@ class RecordsController {
     let pin: Pin | undefined;
     try {
       await client.query('BEGIN');
+      const pending = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM records r
+         WHERE r.author_wallet = $1 AND r.deleted_at IS NULL AND NOT EXISTS (${anchorSql})`,
+        [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase()],
+      );
+      if ((pending.rows[0]?.count ?? 0) >= maxPendingPerAuthor) {
+        throw new ConflictException('Too many unanchored pending uploads; anchor or delete existing records first');
+      }
       const inserted = await client.query(
         `INSERT INTO records (id, owner_wallet, author_wallet, category, ciphertext_hash, iv)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
@@ -160,6 +170,8 @@ class RecordsController {
 
   @Get(':id')
   @Header('Cache-Control', 'no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async read(
     @CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string, @Query('patient') patient?: string,
   ) {
@@ -197,6 +209,9 @@ class RecordsController {
   }
 
   @Delete(':id')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async remove(@Req() req: Request, @CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string) {
     requireOrigin(req);
     const { rows: [record] } = await this.db.query(
@@ -222,6 +237,9 @@ class RecordsController {
   }
 
   @Post(':id/keys/:recipient')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async shareKey(
     @Req() req: Request, @CurrentWallet() wallet: string, @Param('id', ParseUUIDPipe) id: string,
     @Param('recipient') recipientInput: string, @Body() key: Record<string, unknown>,
@@ -249,6 +267,9 @@ class RecordsController {
   }
 
   @Delete('keys/:recipient')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async removeRecipientKeys(
     @Req() req: Request, @CurrentWallet() wallet: string, @Param('recipient') recipientInput: string,
   ) {
