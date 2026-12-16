@@ -43,7 +43,7 @@ import {
   EmptyState,
   EntitySelect,
   MotionFade,
-  PreclinicKpiCard,
+  KpiMetricCard,
   RefreshButton,
   SkeletonCard,
   SkeletonTable,
@@ -427,7 +427,7 @@ function DoctorAnalyticsWorkspace() {
 
       {/* Patient-Wise KPI Row (sparklines strictly from real patient series) */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Blood Pressure"
           value={latestVitals ? `${latestVitals.systolic}/${latestVitals.diastolic}` : "—"}
           icon={<Activity className="h-4 w-4" />}
@@ -437,7 +437,7 @@ function DoctorAnalyticsWorkspace() {
           sparkType="bar"
           sparkData={clinical?.vitalsHistory.map((v) => v.systolic)}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Heart Rate / SpO₂"
           value={latestVitals ? `${latestVitals.heartRate} bpm` : "—"}
           icon={<HeartPulse className="h-4 w-4" />}
@@ -447,7 +447,7 @@ function DoctorAnalyticsWorkspace() {
           sparkType="area"
           sparkData={clinical?.vitalsHistory.map((v) => v.heartRate)}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="HbA1c / Glucose"
           value={latestLabs ? `${latestLabs.hba1c.toFixed(1)}%` : "—"}
           icon={<Droplets className="h-4 w-4" />}
@@ -457,7 +457,7 @@ function DoctorAnalyticsWorkspace() {
           sparkType="bar"
           sparkData={clinical?.vitalsHistory.map((v) => v.glucoseMgDl)}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Shared Records"
           value={<AnimatedCounter value={records.length} />}
           icon={<FileText className="h-4 w-4" />}

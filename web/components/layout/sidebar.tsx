@@ -191,7 +191,7 @@ export function Sidebar() {
           isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         )}
       >
-        {/* Preclinic 56px Sidebar Logo Header + Collapse Circle */}
+        {/* 56px Sidebar Header + Collapse Circle */}
         <div className="flex h-[56px] items-center justify-between border-b border-sidebar-border px-4">
           {!isCollapsed ? (
             <Link href={homeHref} aria-label="EHR" onClick={closeMobile}>
@@ -223,7 +223,7 @@ export function Sidebar() {
           </button>
         </div>
 
-        {/* Preclinic Signature Clinic Switcher Card (Trustcare Clinic pattern) */}
+        {/* Active Portal Role Context Card */}
         {!isCollapsed && (
           <div className="px-3.5 pt-4 pb-1">
             <div className="flex items-center justify-between gap-2.5 rounded-[6px] border border-border bg-card px-3 py-2.5 shadow-card dark:border-[#202A36] dark:bg-[#03041A]">

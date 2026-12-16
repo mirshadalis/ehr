@@ -53,7 +53,7 @@ import {
   EntitySelect,
   Input,
   MotionFade,
-  PreclinicKpiCard,
+  KpiMetricCard,
   RefreshButton,
   SkeletonTable,
   useConfirm,
@@ -625,7 +625,7 @@ function AdminWorkspace() {
 
       {/* Row 1 — Accurate 4-Column KPI Row (sparklines ONLY on real time-series metrics) */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Doctors"
           value={<AnimatedCounter value={metrics.activeDoctors} />}
           icon={<Stethoscope className="h-4 w-4" />}
@@ -634,7 +634,7 @@ function AdminWorkspace() {
           periodLabel={`${metrics.totalDoctors} total`}
           footerNote={`${metrics.suspendedDoctors} suspended`}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Patients"
           value={<AnimatedCounter value={metrics.activePatients} />}
           icon={<Users className="h-4 w-4" />}
@@ -643,7 +643,7 @@ function AdminWorkspace() {
           periodLabel="active registry"
           footerNote={`${metrics.openDisputes} open dispute${metrics.openDisputes === 1 ? "" : "s"}`}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Appointments"
           value={<AnimatedCounter value={metrics.totalAppointments} />}
           icon={<CalendarClock className="h-4 w-4" />}
@@ -653,7 +653,7 @@ function AdminWorkspace() {
           sparkType="bar"
           sparkData={metrics.recentApptSpark}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Escrow Revenue"
           value={`${metrics.totalRevenueEth.toFixed(3)} ETH`}
           icon={<Coins className="h-4 w-4" />}
@@ -665,7 +665,7 @@ function AdminWorkspace() {
         />
       </div>
 
-      {/* Row 2 — Preclinic 8/4 Split: Appointments Statistics + Priority Queue */}
+      {/* Row 2 — 8/4 Split: Appointments Statistics + Priority Queue */}
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="min-w-0 overflow-hidden lg:col-span-8">
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -697,7 +697,7 @@ function AdminWorkspace() {
           </CardHeader>
 
           <CardContent className="space-y-5">
-            {/* Exact Preclinic 4-Box Summary Strip Above Chart */}
+            {/* 4-Box Summary Strip Above Chart */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-[6px] border border-border bg-[#F5F6F8] px-3 py-2.5 text-center dark:border-[#202A36] dark:bg-[#090C2A]">
                 <p className="inline-flex items-center gap-1.5 text-[12px] text-[#6C7688]">
@@ -737,7 +737,7 @@ function AdminWorkspace() {
               </div>
             </div>
 
-            {/* Preclinic Stacked Vertical Bar Chart */}
+            {/* Stacked Vertical Bar Chart */}
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={metrics.appointmentTrend} barSize={16}>
@@ -935,7 +935,7 @@ function AdminWorkspace() {
         </Card>
       </div>
 
-      {/* Row 3 — Preclinic Exact 3-Column Analytics Row: Top 3 Departments, Doctors Schedule, Income By Treatment */}
+      {/* Row 3 — 3-Column Analytics Row: Top 3 Departments, Doctors Schedule, Income By Treatment */}
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Col 1: Top 3 Departments / Escrow Status Donut */}
         <Card className="min-w-0 overflow-hidden">
@@ -1002,7 +1002,7 @@ function AdminWorkspace() {
           </CardContent>
         </Card>
 
-        {/* Col 2: Doctors Schedule (Preclinic 3-Counter Pattern) */}
+        {/* Col 2: Doctors Schedule (3-Counter Summary) */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Doctors Schedule</CardTitle>

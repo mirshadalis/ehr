@@ -20,7 +20,7 @@ const buttonVariants = cva(
         success:
           "btn-sheen bg-[#27AE60] text-white shadow-card hover:bg-[#219653] hover:shadow-[0_6px_16px_-4px_rgb(39_174_96/0.4)]",
         gradient:
-          "btn-sheen preclinic-gradient text-white shadow-card hover:shadow-[0_8px_20px_-4px_rgb(14_147_132/0.45)]",
+          "btn-sheen ehr-gradient text-white shadow-card hover:shadow-[0_8px_20px_-4px_rgb(14_147_132/0.45)]",
       },
       size: {
         default: "h-9 px-3.5 text-xs",

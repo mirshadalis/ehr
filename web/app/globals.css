@@ -45,13 +45,13 @@
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
 
-  /* Preclinic Crisp Radius Scale */
+  /* Crisp Radius Scale */
   --radius-sm: 0.25rem;
   --radius-md: 0.3125rem;
   --radius-lg: 0.375rem;
   --radius-xl: 0.5rem;
 
-  /* Preclinic Elevation Scale */
+  /* Elevation Scale */
   --shadow-card: 0px 1px 2px 0px rgb(10 27 57 / 0.05);
   --shadow-dropdown: 0px 8px 28px 0px rgb(104 134 177 / 0.16);
   --shadow-modal: 0px 18px 45px 0px rgb(10 27 57 / 0.2);
@@ -66,7 +66,7 @@
   --animate-count-up: count-up 0.6s ease-out;
 }
 
-/* Preclinic Light Mode — Exact Hospital & Clinic Design Schema */
+/* Light Mode — Clinical Design Tokens */
 :root {
   --primary: #2e37a4;
   --primary-foreground: #ffffff;
@@ -88,7 +88,7 @@
   --warning: #e2b93b;
   --info: #2f80ed;
 
-  /* Preclinic Chart Palette (light) */
+  /* Chart Palette (light) */
   --chart-1: #2e37a4;
   --chart-2: #2f80ed;
   --chart-3: #00d3c7;
@@ -105,7 +105,7 @@
   --sidebar-border: #e7e8eb;
 }
 
-/* Preclinic Dark Mode — Verbatim [data-bs-theme=dark] Design Tokens */
+/* Dark Mode — Clinical Design Tokens */
 .dark {
   --primary: #2e37a4;
   --primary-foreground: #ffffff;
@@ -127,7 +127,7 @@
   --warning: #e2b93b;
   --info: #2f80ed;
 
-  /* Preclinic Chart Palette (dark) */
+  /* Chart Palette (dark) */
   --chart-1: #5c60cc;
   --chart-2: #2f80ed;
   --chart-3: #00d3c7;
@@ -137,7 +137,7 @@
   --chart-7: #0e9384;
   --chart-muted: #686f7b;
 
-  /* Exact Preclinic Dark Sidebar & Topbar Tokens */
+  /* Dark Sidebar & Topbar Tokens */
   --sidebar: #03041a;
   --sidebar-foreground: #97aac1;
   --sidebar-accent: #031633;
@@ -315,11 +315,11 @@ body {
 }
 
 /* Signature Clinical Gradient & Tactile Button Sheen */
-.preclinic-gradient {
+.ehr-gradient {
   background: linear-gradient(90deg, #2e37a4 0%, #0e9384 100%);
 }
 
-.preclinic-gradient:hover {
+.ehr-gradient:hover {
   background: linear-gradient(90deg, #0e9384 0%, #2e37a4 100%);
 }
 
@@ -379,7 +379,7 @@ body {
   background: linear-gradient(135deg, #2f80ed 0%, #00d3c7 100%);
 }
 
-/* Preclinic Clean Table Styling (Light & Verbatim Dark) */
+/* Clean Table Styling (Light & Dark) */
 @layer components {
   .data-table thead tr {
     background-color: var(--muted);

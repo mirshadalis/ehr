@@ -27,7 +27,7 @@ export {
   TiltCard,
   useSmoothScroll,
 } from "./interactive";
-export { PreclinicKpiCard, type PreclinicKpiCardProps } from "./kpi-spark-card";
+export { KpiMetricCard, type KpiMetricCardProps } from "./kpi-spark-card";
 export { AnimatedCheckIcon, MotionFade, MotionItem, MotionStagger } from "./motion";
 export { RefreshButton, type RefreshButtonProps } from "./refresh-button";
 export { Select } from "./select";

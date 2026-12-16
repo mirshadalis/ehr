@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 
-/* Preclinic exact Light & Dark outlined / soft-velvet clinical status badges */
+/* Light & Dark outlined / soft-velvet clinical status badges */
 const badgeVariants = cva(
   "inline-flex items-center rounded-[5px] px-2 py-0.5 text-xs font-semibold transition-colors",
   {

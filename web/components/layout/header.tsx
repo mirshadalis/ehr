@@ -46,7 +46,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-card px-4 dark:border-[#10122C] dark:bg-[#03041A] lg:px-5">
       <div className="flex h-[56px] items-center justify-between gap-3">
-        {/* Left: Mobile Menu + Preclinic Search Bar + Network/Sandbox Badge */}
+        {/* Left: Mobile Menu + Search Bar + Network/Sandbox Badge */}
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => dispatch(setSidebarOpen(true))}
@@ -96,11 +96,11 @@ export function Header() {
           ) : null}
         </div>
 
-        {/* Right: Preclinic Signature Gradient CTA + Circular Action Icons + Avatar */}
+        {/* Right: Gradient CTA + Circular Action Icons + Avatar */}
         <div className="flex items-center gap-2">
           <Link
             href={isActiveAdmin ? "/status" : "/appointments"}
-            className="btn-sheen preclinic-gradient relative hidden h-8 items-center gap-1.5 overflow-hidden rounded-[5px] px-3 text-xs font-semibold text-white shadow-card transition-all duration-200 hover:-translate-y-[1px] hover:shadow-[0_6px_16px_-4px_rgb(14_147_132/0.45)] active:translate-y-0 active:scale-[0.98] sm:inline-flex"
+            className="btn-sheen ehr-gradient relative hidden h-8 items-center gap-1.5 overflow-hidden rounded-[5px] px-3 text-xs font-semibold text-white shadow-card transition-all duration-200 hover:-translate-y-[1px] hover:shadow-[0_6px_16px_-4px_rgb(14_147_132/0.45)] active:translate-y-0 active:scale-[0.98] sm:inline-flex"
           >
             {isActiveAdmin ? (
               <>

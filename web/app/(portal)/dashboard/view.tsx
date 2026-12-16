@@ -58,7 +58,7 @@ import {
   CardHeader,
   CardTitle,
   MotionFade,
-  PreclinicKpiCard,
+  KpiMetricCard,
   RefreshButton,
 } from "@/components/ui";
 import { findDemoPatient } from "@/lib/ehr/clinical-types";
@@ -335,7 +335,7 @@ function DashboardWorkspace() {
 
         {/* Accurate 4-Column KPI Cards */}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <PreclinicKpiCard
+          <KpiMetricCard
             label="Active Patients"
             value={patients === null ? "—" : <AnimatedCounter value={patients.length} />}
             icon={<Users className="h-4 w-4" />}
@@ -343,7 +343,7 @@ function DashboardWorkspace() {
             trend="Granted"
             footerNote="Active on-chain access"
           />
-          <PreclinicKpiCard
+          <KpiMetricCard
             label="Upcoming Visits"
             value={appointments === null ? "—" : <AnimatedCounter value={upcomingBookings.length} />}
             icon={<CalendarClock className="h-4 w-4" />}
@@ -351,7 +351,7 @@ function DashboardWorkspace() {
             trend="Booked"
             footerNote="30-minute escrow slots"
           />
-          <PreclinicKpiCard
+          <KpiMetricCard
             label="Completed Visits"
             value={appointments === null ? "—" : <AnimatedCounter value={completedBookings.length} />}
             icon={<CheckCircle2 className="h-4 w-4" />}
@@ -359,7 +359,7 @@ function DashboardWorkspace() {
             trend="Settled"
             footerNote="Completed consultations"
           />
-          <PreclinicKpiCard
+          <KpiMetricCard
             label="Consultation Fee"
             value={
               fee === null
@@ -377,7 +377,7 @@ function DashboardWorkspace() {
           />
         </div>
 
-        {/* Preclinic 8/4 Split: Active Patients Table + Soft-Tinted Upcoming Visits */}
+        {/* 8/4 Split: Active Patients Table + Soft-Tinted Upcoming Visits */}
         <div className="grid gap-5 lg:grid-cols-12">
           <Card className="lg:col-span-8">
             <CardHeader className="flex flex-row items-center justify-between">
@@ -472,7 +472,7 @@ function DashboardWorkspace() {
             </CardContent>
           </Card>
 
-          {/* Right 4 Cols — Preclinic Soft Pastel Appointment Blocks */}
+          {/* Right 4 Cols — Soft Pastel Appointment Blocks */}
           <Card className="flex flex-col lg:col-span-4">
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Appointments</CardTitle>
@@ -562,7 +562,7 @@ function DashboardWorkspace() {
 
       {/* Accurate 4-Column KPI Cards (no fake graphs on static counters or status) */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Medical Records"
           value={records === null ? "—" : <AnimatedCounter value={records.length} />}
           icon={<FileText className="h-4 w-4" />}
@@ -570,7 +570,7 @@ function DashboardWorkspace() {
           trend={`${confirmedCount} verified`}
           footerNote={pendingCount > 0 ? `${pendingCount} awaiting anchor` : "All anchored"}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Upcoming Visits"
           value={appointments === null ? "—" : <AnimatedCounter value={upcomingBookings.length} />}
           icon={<CalendarClock className="h-4 w-4" />}
@@ -578,7 +578,7 @@ function DashboardWorkspace() {
           trend={`${appointments?.length ?? 0} total`}
           footerNote={`${completedBookings.length} completed`}
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Confirmed Anchors"
           value={records === null ? "—" : <AnimatedCounter value={confirmedCount} />}
           icon={<CheckCircle2 className="h-4 w-4" />}
@@ -587,7 +587,7 @@ function DashboardWorkspace() {
           trendNegative={pendingCount > 0}
           footerNote="Base Sepolia proofs"
         />
-        <PreclinicKpiCard
+        <KpiMetricCard
           label="Access Control"
           value="Encrypted"
           icon={<Share2 className="h-4 w-4" />}
@@ -755,7 +755,7 @@ function DashboardWorkspace() {
         </Card>
       </div>
 
-      {/* Preclinic 8/4 Split: Recent Records Table + Quick Actions */}
+      {/* 8/4 Split: Recent Records Table + Quick Actions */}
       <DocumentPreviewModal preview={preview} onClose={clearPreview} />
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-8">

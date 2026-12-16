@@ -42,7 +42,7 @@ const TONE_MAP: Record<
   },
 };
 
-export interface PreclinicKpiCardProps {
+export interface KpiMetricCardProps {
   label: string;
   value: ReactNode;
   icon: ReactNode;
@@ -56,7 +56,7 @@ export interface PreclinicKpiCardProps {
   className?: string;
 }
 
-export function PreclinicKpiCard({
+export function KpiMetricCard({
   label,
   value,
   icon,
@@ -68,7 +68,7 @@ export function PreclinicKpiCard({
   sparkData,
   footerNote,
   className,
-}: PreclinicKpiCardProps) {
+}: KpiMetricCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const mouseX = useMotionValue(-200);
   const mouseY = useMotionValue(-200);
