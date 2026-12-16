@@ -3,7 +3,9 @@ import type { Address, Hex } from "viem";
 import fitbitSampleJson from "@/public/samples/fitbit-vitals.json";
 import { normalizeTag, type ActivityLogEntry, type LogRoleScope } from "./activity-logs";
 import type { Appointment, Slot } from "./appointment-wallet";
+import { findDemoPatient } from "./clinical-types";
 import { validateClinicalFileBytes } from "./file-validation";
+import type { DoctorInsightsResponse } from "./insights-types";
 import {
   detectDocumentPreview,
   extensionForMime,
@@ -327,6 +329,50 @@ export class DemoSandboxStore {
   appointments: Appointment[] = [
     {
       escrow: ACTIVE_ESCROW,
+      id: "19",
+      slotId: toHex(BigInt(1797674405), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) + 3600 * 5),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "18",
+      slotId: toHex(BigInt(1797674404), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 1 + 3600 * 2),
+      amountWei: parseEther("0.006").toString(),
+      patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      doctor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "17",
+      slotId: toHex(BigInt(1797674403), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 3600 * 3),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "16",
+      slotId: toHex(BigInt(1797674402), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3 + 3600 * 4),
+      amountWei: parseEther("0.008").toString(),
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
       id: "14",
       slotId: toHex(BigInt(1797674400), { size: 32 }),
       slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 4),
@@ -334,6 +380,17 @@ export class DemoSandboxStore {
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "BOOKED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "12",
+      slotId: toHex(BigInt(1797200000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 1),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "COMPLETED",
       transactionHash: mockHex(32),
     },
     {
@@ -348,6 +405,28 @@ export class DemoSandboxStore {
       transactionHash: mockHex(32),
     },
     {
+      escrow: ACTIVE_ESCROW,
+      id: "9",
+      slotId: toHex(BigInt(1796900000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 5),
+      amountWei: parseEther("0.006").toString(),
+      patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      doctor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      status: "COMPLETED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "8",
+      slotId: toHex(BigInt(1796700000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 7),
+      amountWei: parseEther("0.005").toString(),
+      patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      status: "CANCELLED",
+      transactionHash: mockHex(32),
+    },
+    {
       escrow: LEGACY_ESCROW,
       id: "7",
       slotId: toHex(BigInt(1796500000), { size: 32 }),
@@ -356,6 +435,17 @@ export class DemoSandboxStore {
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "COMPLETED",
+      transactionHash: mockHex(32),
+    },
+    {
+      escrow: ACTIVE_ESCROW,
+      id: "5",
+      slotId: toHex(BigInt(1795800000), { size: 32 }),
+      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 18),
+      amountWei: parseEther("0.008").toString(),
+      patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      status: "CLAIMED",
       transactionHash: mockHex(32),
     },
   ];
@@ -1431,15 +1521,154 @@ export class DemoSandboxStore {
       return { deleted: true } as T;
     }
 
+    if (pathname === "/doctor/insights" && method === "GET") {
+      const doctorLower = activeWallet.toLowerCase();
+      const docBookings = this.appointments.filter((a) => a.doctor.toLowerCase() === doctorLower);
+      const docSlots = this.slotsByDoctor.get(doctorLower) ?? [];
+      const docRow = this.doctors.find((d) => d.wallet.toLowerCase() === doctorLower);
+
+      let booked = 0;
+      let completed = 0;
+      let claimed = 0;
+      let cancelled = 0;
+      let disputed = 0;
+      let settledWei = BigInt(0);
+
+      const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const now = new Date();
+      const monthBuckets = new Map<
+        string,
+        { month: string; total: number; completed: number; booked: number; cancelled: number }
+      >();
+      // Seed realistic historical context in sandbox while adding live bookings for the current month
+      const demoHistorical = [
+        { total: 14, completed: 12, booked: 0, cancelled: 2 },
+        { total: 18, completed: 15, booked: 0, cancelled: 3 },
+        { total: 16, completed: 14, booked: 0, cancelled: 2 },
+        { total: 21, completed: 19, booked: 0, cancelled: 2 },
+        { total: 24, completed: 21, booked: 1, cancelled: 2 },
+        { total: 0, completed: 0, booked: 0, cancelled: 0 },
+      ];
+      for (let idx = 0; idx < 6; idx += 1) {
+        const offset = 5 - idx;
+        const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+        const seed = demoHistorical[idx];
+        monthBuckets.set(key, {
+          month: SHORT_MONTHS[d.getUTCMonth()],
+          total: seed.total,
+          completed: seed.completed,
+          booked: seed.booked,
+          cancelled: seed.cancelled,
+        });
+      }
+
+      const patientStats = new Map<
+        string,
+        { wallet: string; name: string | null; appointments: number; completed: number; lastVisitStart: number }
+      >();
+
+      for (const a of docBookings) {
+        const wei = BigInt(a.amountWei || "0");
+        const isSettled = a.status === "COMPLETED" || a.status === "CLAIMED";
+        if (a.status === "BOOKED") booked += 1;
+        else if (a.status === "COMPLETED") completed += 1;
+        else if (a.status === "CLAIMED") claimed += 1;
+        else if (a.status === "CANCELLED") cancelled += 1;
+        else if (a.status === "DISPUTED") disputed += 1;
+        if (isSettled) settledWei += wei;
+
+        const slotSec = Number(a.slotStart);
+        if (Number.isFinite(slotSec)) {
+          const dt = new Date(slotSec * 1000);
+          const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+          const bucket = monthBuckets.get(key);
+          if (bucket) {
+            bucket.total += 1;
+            if (isSettled) bucket.completed += 1;
+            else if (a.status === "BOOKED") bucket.booked += 1;
+            else if (a.status === "CANCELLED") bucket.cancelled += 1;
+          }
+        }
+
+        const pKey = a.patient.toLowerCase();
+        const pInfo = findDemoPatient(a.patient);
+        const existing = patientStats.get(pKey) ?? {
+          wallet: a.patient,
+          name: pInfo?.name ?? null,
+          appointments: 0,
+          completed: 0,
+          lastVisitStart: 0,
+        };
+        existing.appointments += 1;
+        if (isSettled) existing.completed += 1;
+        if (Number.isFinite(slotSec) && slotSec > existing.lastVisitStart) existing.lastVisitStart = slotSec;
+        patientStats.set(pKey, existing);
+      }
+
+      const weeklyMap = new Map<string, { day: string; slotsCount: number; nextSlotStart: string | null }>();
+      for (const day of WEEKDAYS) weeklyMap.set(day, { day, slotsCount: 0, nextSlotStart: null });
+      for (const slot of docSlots) {
+        const slotSec = Number(slot.slotStart);
+        if (!Number.isFinite(slotSec)) continue;
+        const dt = new Date(slotSec * 1000);
+        const dayIdx = (dt.getUTCDay() + 6) % 7;
+        const bucket = weeklyMap.get(WEEKDAYS[dayIdx]);
+        if (bucket) {
+          bucket.slotsCount += 1;
+          if (!bucket.nextSlotStart) bucket.nextSlotStart = slot.slotStart;
+        }
+      }
+
+      const totalCompleted = completed + claimed;
+      const totalAppointments = docBookings.length;
+      const response: DoctorInsightsResponse = {
+        asOf: new Date().toISOString(),
+        totals: {
+          totalAppointments,
+          booked,
+          completed: totalCompleted,
+          claimed,
+          cancelled,
+          disputed,
+          openSlots: docSlots.length,
+          uniquePatients: patientStats.size,
+          settledWei: settledWei.toString(),
+          feeWei: docRow?.feeWei ?? null,
+          completionRate: totalAppointments > 0 ? Math.round((totalCompleted / totalAppointments) * 100) : 0,
+        },
+        monthlyTrend: Array.from(monthBuckets.values()),
+        statusBreakdown: {
+          completed: totalCompleted,
+          booked,
+          cancelled,
+          disputed,
+        },
+        topPatients: Array.from(patientStats.values())
+          .sort((a, b) => b.appointments - a.appointments || b.lastVisitStart - a.lastVisitStart)
+          .slice(0, 5)
+          .map((p) => ({
+            wallet: p.wallet,
+            name: p.name,
+            appointments: p.appointments,
+            completed: p.completed,
+            lastVisitStart: p.lastVisitStart ? String(p.lastVisitStart) : null,
+          })),
+        weeklySchedule: Array.from(weeklyMap.values()),
+      };
+      return response as T;
+    }
+
     if (pathname === "/doctors") {
       return this.doctors
         .filter((d) => d.status === "ACTIVE")
         .map(({ wallet, name }) => ({ wallet, name })) as T;
     }
-    if (path === "/access-history") {
+    if (pathname === "/access-history") {
       return { grants: this.grants, views: this.views } as T;
     }
-    if (path === "/admin/doctors") {
+    if (pathname === "/admin/doctors") {
       return this.doctors.map(({ wallet, name, registrationNumber, status }) => ({
         wallet,
         name,
@@ -1447,7 +1676,7 @@ export class DemoSandboxStore {
         status,
       })) as T;
     }
-    if (path === "/admin/users") {
+    if (pathname === "/admin/users") {
       return [
         { role: "PATIENT", status: "ACTIVE", count: 18 },
         {
@@ -1463,13 +1692,16 @@ export class DemoSandboxStore {
         { role: "ADMIN", status: "ACTIVE", count: 1 },
       ] as T;
     }
-    if (path === "/admin/audit") {
+    if (pathname === "/admin/audit") {
       return this.audit as T;
     }
-    if (path === "/admin/appointments/disputes") {
+    if (pathname === "/admin/appointments") {
+      return [...this.appointments].sort((a, b) => Number(b.slotStart) - Number(a.slotStart)) as T;
+    }
+    if (pathname === "/admin/appointments/disputes") {
       return this.appointments.filter((a) => a.status === "DISPUTED") as T;
     }
-    if (path === "/me" && init?.method === "PATCH") {
+    if (pathname === "/me" && method === "PATCH") {
       return {} as T;
     }
     return [] as T;
