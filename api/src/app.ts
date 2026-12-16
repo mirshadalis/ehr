@@ -8,6 +8,7 @@ import { ProfileModule } from './profile.js';
 import { AdminModule } from './admin.js';
 import { HealthModule } from './health.js';
 import { AppointmentsModule } from './appointments.js';
+import { LogsModule } from './logs.js';
 import { RecordsModule } from './records.js';
 
 @Controller()
@@ -18,7 +19,7 @@ class AppController {
   }
 }
 
-@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule, HealthModule, AdminModule], controllers: [AppController] })
+@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule, HealthModule, AdminModule, LogsModule], controllers: [AppController] })
 class AppModule {}
 
 export async function createApp() {
