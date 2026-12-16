@@ -1,0 +1,412 @@
+@import "tailwindcss";
+
+/* Follow the class set by next-themes instead of the OS media query */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-50: #ecedf7;
+  --color-primary-100: #d5d7ee;
+  --color-primary-200: #acb0de;
+  --color-primary-500: #3c449c;
+  --color-primary-600: #2e37a4;
+  --color-primary-700: #242b82;
+  --color-primary-900: #171c56;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-brand: var(--brand);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-cyan: var(--cyan);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+
+  --font-display: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* Smallest UI text (badges, meta labels); keeps 11px as the readable floor */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  /* Preclinic Crisp Radius Scale */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.3125rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+
+  /* Preclinic Elevation Scale */
+  --shadow-card: 0px 1px 2px 0px rgb(10 27 57 / 0.05);
+  --shadow-dropdown: 0px 8px 28px 0px rgb(104 134 177 / 0.16);
+  --shadow-modal: 0px 18px 45px 0px rgb(10 27 57 / 0.2);
+
+  --animate-fade-in: fade-in 0.28s ease-out;
+  --animate-fade-in-up: fade-in-up 0.35s ease-out;
+  --animate-fade-in-down: fade-in-down 0.25s ease-out;
+  --animate-slide-in-left: slide-in-left 0.25s ease-out;
+  --animate-progress: progress-fill 0.9s ease-out;
+  --animate-shimmer: shimmer 2s linear infinite;
+  --animate-gradient: gradient-shift 3s ease infinite;
+  --animate-count-up: count-up 0.6s ease-out;
+}
+
+/* Preclinic Light Mode — Exact Hospital & Clinic Design Schema */
+:root {
+  --primary: #2e37a4;
+  --primary-foreground: #ffffff;
+  --background: #f5f6f8;
+  --foreground: #0a1b39;
+  --muted: #f5f6f8;
+  --muted-foreground: #6c7688;
+  --card: #ffffff;
+  --card-foreground: #0a1b39;
+  --border: #e7e8eb;
+  --input: #dce0e5;
+  --ring: #2e37a4;
+  --accent: #ecedf7;
+  --accent-foreground: #2e37a4;
+  --destructive: #ef1e1e;
+  --success: #27ae60;
+  --brand: #0e9384;
+  --cyan: #00d3c7;
+  --warning: #e2b93b;
+  --info: #2f80ed;
+
+  /* Preclinic Chart Palette (light) */
+  --chart-1: #2e37a4;
+  --chart-2: #2f80ed;
+  --chart-3: #00d3c7;
+  --chart-4: #f36c3d;
+  --chart-5: #9b51b6;
+  --chart-6: #ef1e1e;
+  --chart-7: #0e9384;
+  --chart-muted: #9da4b0;
+
+  /* Crisp Pure White Sidebar */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0a1b39;
+  --sidebar-accent: #ecedf7;
+  --sidebar-border: #e7e8eb;
+}
+
+/* Preclinic Dark Mode — Verbatim [data-bs-theme=dark] Design Tokens */
+.dark {
+  --primary: #2e37a4;
+  --primary-foreground: #ffffff;
+  --background: #06081f;
+  --foreground: #bcc7e1;
+  --muted: #090c2a;
+  --muted-foreground: #9facbf;
+  --card: #03041a;
+  --card-foreground: #d9dcff;
+  --border: #202a36;
+  --input: #202a36;
+  --ring: #4c56d0;
+  --accent: #031633;
+  --accent-foreground: #e2eeff;
+  --destructive: #ef1e1e;
+  --success: #27ae60;
+  --brand: #0e9384;
+  --cyan: #00d3c7;
+  --warning: #e2b93b;
+  --info: #2f80ed;
+
+  /* Preclinic Chart Palette (dark) */
+  --chart-1: #5c60cc;
+  --chart-2: #2f80ed;
+  --chart-3: #00d3c7;
+  --chart-4: #f36c3d;
+  --chart-5: #9b51b6;
+  --chart-6: #ef1e1e;
+  --chart-7: #0e9384;
+  --chart-muted: #686f7b;
+
+  /* Exact Preclinic Dark Sidebar & Topbar Tokens */
+  --sidebar: #03041a;
+  --sidebar-foreground: #97aac1;
+  --sidebar-accent: #031633;
+  --sidebar-border: #10122c;
+
+  /* Elevated dark shadows */
+  --shadow-card: 0px 1px 1px 0px rgb(0 0 0 / 0.25);
+  --shadow-dropdown: 0px 4px 18px 0px rgb(0 0 0 / 0.72);
+  --shadow-modal: 0px 8px 32px 0px rgb(0 0 0 / 0.8);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes count-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes progress-fill {
+  from {
+    width: 0%;
+  }
+}
+
+@keyframes emergency-border-pulse {
+  0%,
+  100% {
+    border-color: rgb(239 30 30 / 0.9);
+    box-shadow: 0 0 0 0 rgb(239 30 30 / 0.38);
+  }
+  50% {
+    border-color: rgb(239 30 30 / 0.35);
+    box-shadow: 0 0 0 5px rgb(239 30 30 / 0);
+  }
+}
+
+@keyframes emergency-badge-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.emergency-alert-card {
+  border: 1.5px solid #ef1e1e;
+  animation: emergency-border-pulse 1.8s ease-in-out infinite;
+}
+
+.emergency-flash-badge {
+  animation: emergency-badge-blink 1.2s ease-in-out infinite;
+}
+
+* {
+  border-color: var(--border);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 0.875rem;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+/* Signature Clinical Gradient & Tactile Button Sheen */
+.preclinic-gradient {
+  background: linear-gradient(90deg, #2e37a4 0%, #0e9384 100%);
+}
+
+.preclinic-gradient:hover {
+  background: linear-gradient(90deg, #0e9384 0%, #2e37a4 100%);
+}
+
+.btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgb(255 255 255 / 0.22) 50%,
+    transparent 80%
+  );
+  transform: translateX(-125%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.btn-sheen:hover::after {
+  transform: translateX(125%);
+}
+
+.clinical-hero-bg {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse 65% 45% at 15% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 88% 8%, color-mix(in srgb, var(--cyan) 12%, transparent), transparent 60%);
+}
+
+.workspace-atmosphere {
+  background-color: var(--background);
+}
+
+.clinical-banner {
+  background: linear-gradient(105deg, #2e37a4 0%, #3538cd 55%, #0e9384 100%);
+}
+
+.clinical-grid-pattern {
+  background-image: radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Gradient utilities */
+.gradient-primary {
+  background: linear-gradient(90deg, #2e37a4 0%, #0e9384 100%);
+}
+.gradient-success {
+  background: linear-gradient(135deg, #27ae60 0%, #0e9384 100%);
+}
+.gradient-warning {
+  background: linear-gradient(135deg, #e2b93b 0%, #e04f16 100%);
+}
+.gradient-danger {
+  background: linear-gradient(135deg, #ef1e1e 0%, #c81e1e 100%);
+}
+.gradient-info {
+  background: linear-gradient(135deg, #2f80ed 0%, #00d3c7 100%);
+}
+
+/* Preclinic Clean Table Styling (Light & Verbatim Dark) */
+@layer components {
+  .data-table thead tr {
+    background-color: var(--muted);
+  }
+  .dark .data-table thead tr {
+    background-color: #03041a;
+  }
+  .data-table thead th {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    color: var(--foreground);
+    white-space: nowrap;
+  }
+  .dark .data-table thead th {
+    color: #d9dcff;
+  }
+  .data-table tbody tr {
+    transition: background-color 140ms ease;
+  }
+  .data-table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--muted) 70%, transparent);
+  }
+  .dark .data-table tbody tr:hover {
+    background-color: #090c2a;
+  }
+  .data-table tbody tr:last-child {
+    border-bottom-width: 0;
+  }
+}
