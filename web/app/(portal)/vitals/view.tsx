@@ -19,11 +19,17 @@ import {
   Footprints,
   HeartPulse,
   Moon,
+  Plus,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { useEhr } from "@/components/providers/ehr-provider";
+import {
+  ClinicalVitalsStrip,
+  RecordVitalsModal,
+} from "@/components/ehr/clinical-vitals-panel";
 import { SessionGate } from "@/components/ehr/session-gate";
 import { TxLink } from "@/components/ehr/tx-badge";
 import {
@@ -31,6 +37,7 @@ import {
   Button,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   EmptyState,
@@ -42,6 +49,7 @@ import { ApiError } from "@/lib/ehr/api-url";
 import type { OwnerRecord } from "@/lib/ehr/owner-records";
 import { decodeSampleVitals, summarizeHeartRate } from "@/lib/ehr/sample-vitals";
 import type { VitalsDay } from "@/lib/ehr/sample-vitals";
+import type { ClinicalVitalsResponse } from "@/lib/ehr/vitals-types";
 import { axisTick, chartColors, tooltipProps } from "@/lib/chart-theme";
 
 const VITALS_CATEGORY = "sample-vitals";
@@ -69,12 +77,9 @@ async function deterministicSampleId(address: Address, bytes: ArrayBuffer): Prom
 
 export function VitalsView() {
   return (
-    <div className="space-y-6">
-      <PageHeader title="Vitals" />
-      <SessionGate allowedRoles={["PATIENT"]}>
-        <VitalsWorkspace />
-      </SessionGate>
-    </div>
+    <SessionGate allowedRoles={["PATIENT"]}>
+      <VitalsWorkspace />
+    </SessionGate>
   );
 }
 
@@ -82,6 +87,7 @@ function VitalsWorkspace() {
   const {
     isDemo,
     ownerClient,
+    requestJson,
     sessionWallet,
     canWriteChain,
     sessionVersion,
@@ -90,9 +96,24 @@ function VitalsWorkspace() {
   } = useEhr();
   const { celebrate } = useSuccessFeedback();
   const [records, setRecords] = useState<OwnerRecord[]>([]);
+  const [clinicalVitals, setClinicalVitals] = useState<ClinicalVitalsResponse | null>(null);
+  const [loadingVitals, setLoadingVitals] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
   const [days, setDays] = useState<VitalsDay[] | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
+
+  const loadClinicalVitals = useCallback(async () => {
+    setLoadingVitals(true);
+    try {
+      const data = await requestJson<ClinicalVitalsResponse>("/vitals");
+      setClinicalVitals(data);
+    } catch {
+      // Allow Fitbit section to still render if API unavailable
+    } finally {
+      setLoadingVitals(false);
+    }
+  }, [requestJson]);
 
   const loadRecords = useCallback(async () => {
     if (!ownerClient) return;
@@ -104,16 +125,29 @@ function VitalsWorkspace() {
   }, [ownerClient, handleApiError]);
 
   useEffect(() => {
-    if (!ownerClient) return;
     let cancelled = false;
-    ownerClient
-      .list()
-      .then((list) => {
-        if (!cancelled) setRecords(list);
+
+    requestJson<ClinicalVitalsResponse>("/vitals")
+      .then((data) => {
+        if (!cancelled) setClinicalVitals(data);
       })
-      .catch((err) => {
-        if (!cancelled) toast.error(handleApiError(err));
+      .catch(() => {
+        // Optional when offline
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVitals(false);
       });
+
+    if (ownerClient) {
+      ownerClient
+        .list()
+        .then((list) => {
+          if (!cancelled) setRecords(list);
+        })
+        .catch((err) => {
+          if (!cancelled) toast.error(handleApiError(err));
+        });
+    }
 
     if (isDemo) {
       fetch("/samples/fitbit-vitals.json")
@@ -130,7 +164,7 @@ function VitalsWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [isDemo, ownerClient, handleApiError, sessionVersion]);
+  }, [isDemo, ownerClient, requestJson, handleApiError, sessionVersion]);
 
   const confirmedSample = useMemo(
     () => records.find((r) => r.category === VITALS_CATEGORY && r.confirmed) ?? null,
@@ -140,6 +174,19 @@ function VitalsWorkspace() {
     () => records.find((r) => r.category === VITALS_CATEGORY && !r.confirmed) ?? null,
     [records],
   );
+
+  async function handleDeleteVital(id: string) {
+    setBusyAction(`delVital:${id}`);
+    try {
+      await requestJson(`/vitals/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast.success("Vital reading deleted.");
+      await loadClinicalVitals();
+    } catch (err) {
+      toast.error(handleApiError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   async function handleLoadSample() {
     if (!ownerClient || !sessionWallet) return;
@@ -252,6 +299,20 @@ function VitalsWorkspace() {
     }
   }
 
+  const clinicalTrendData = useMemo(() => {
+    const history = clinicalVitals?.history ?? [];
+    return [...history].reverse().map((entry) => ({
+      date: new Date(entry.recordedAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      }),
+      systolic: entry.systolic,
+      diastolic: entry.diastolic,
+      heartRate: entry.heartRate,
+      spo2: entry.spo2,
+    }));
+  }, [clinicalVitals]);
+
   const chartData = useMemo(() => {
     if (!days) return [];
     return days.map((day) => {
@@ -272,12 +333,186 @@ function VitalsWorkspace() {
 
   return (
     <MotionFade className="space-y-6">
+      <PageHeader
+        title="My Vitals"
+        actions={
+          <>
+            <RefreshButton
+              onRefresh={() => {
+                void loadClinicalVitals();
+                void loadRecords();
+              }}
+            />
+            <Button size="sm" onClick={() => setModalOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Log Vitals
+            </Button>
+          </>
+        }
+      />
+
+      <RecordVitalsModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        requestJson={requestJson}
+        handleApiError={handleApiError}
+        onSaved={() => void loadClinicalVitals()}
+      />
+
+      {/* 6-Card Clinical Vitals Strip */}
+      <ClinicalVitalsStrip
+        summary={clinicalVitals?.summary ?? null}
+        loading={loadingVitals}
+        onLogClick={() => setModalOpen(true)}
+      />
+
+      {/* Clinical Vitals Trends & History Table */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <Card className="min-w-0 overflow-hidden lg:col-span-5">
+          <CardHeader>
+            <CardTitle>Blood Pressure &amp; Pulse Trend</CardTitle>
+            <CardDescription>Recorded clinical vital readings over time</CardDescription>
+          </CardHeader>
+          <CardContent className="h-64">
+            {clinicalTrendData.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
+                <HeartPulse className="h-7 w-7" />
+                <p>No clinical vital readings logged yet.</p>
+                <Button size="sm" variant="outline" onClick={() => setModalOpen(true)}>
+                  Log First Reading
+                </Button>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={clinicalTrendData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="date" tick={axisTick} axisLine={false} tickLine={false} />
+                  <YAxis tick={axisTick} domain={["auto", "auto"]} axisLine={false} tickLine={false} />
+                  <Tooltip {...tooltipProps} />
+                  <Line
+                    type="monotone"
+                    dataKey="systolic"
+                    name="Systolic (mmHg)"
+                    stroke="#2E37A4"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                    connectNulls
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="diastolic"
+                    name="Diastolic (mmHg)"
+                    stroke="#06AED4"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                    connectNulls
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="heartRate"
+                    name="Pulse (bpm)"
+                    stroke="#EF1E1E"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                    connectNulls
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0 overflow-hidden lg:col-span-7">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle>Clinical Vitals Log</CardTitle>
+              <CardDescription>
+                {clinicalVitals?.history.length ?? 0} saved measurement
+                {(clinicalVitals?.history.length ?? 0) === 1 ? "" : "s"}
+              </CardDescription>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setModalOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add Reading
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            {!clinicalVitals || clinicalVitals.history.length === 0 ? (
+              <p className="py-10 text-center text-xs text-muted-foreground">
+                Log your blood pressure, pulse, SpO2, temperature, or weight to build your history.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-auto">
+                <table className="data-table w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th className="px-3 py-2">Date</th>
+                      <th className="px-3 py-2">BP</th>
+                      <th className="px-3 py-2">Pulse</th>
+                      <th className="px-3 py-2">SpO2</th>
+                      <th className="px-3 py-2">Temp</th>
+                      <th className="px-3 py-2">BMI</th>
+                      <th className="px-3 py-2">By</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {clinicalVitals.history.map((row) => (
+                      <tr key={row.id} className="border-b border-border">
+                        <td className="whitespace-nowrap px-3 py-2 font-mono">
+                          {new Date(row.recordedAt).toLocaleDateString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 font-semibold">
+                          {row.systolic != null && row.diastolic != null
+                            ? `${row.systolic}/${row.diastolic}`
+                            : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {row.heartRate != null ? `${row.heartRate} bpm` : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {row.spo2 != null ? `${row.spo2}%` : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {row.temperatureC != null ? `${row.temperatureC}°C` : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {row.bmi != null ? row.bmi : "—"}
+                        </td>
+                        <td className="max-w-[120px] truncate px-3 py-2 text-muted-foreground">
+                          {row.authorName ?? "Self"}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            aria-label="Delete vital reading"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleDeleteVital(row.id)}
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Encrypted Fitbit Telemetry Section */}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FlaskConical className="h-5 w-5 text-primary" />
-              <CardTitle>Fitbit Telemetry</CardTitle>
+              <CardTitle>Encrypted Fitbit Telemetry</CardTitle>
             </div>
           </div>
         </CardHeader>
