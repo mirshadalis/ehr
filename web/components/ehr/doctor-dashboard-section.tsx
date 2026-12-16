@@ -5,11 +5,10 @@ import Link from "next/link";
 import { formatEther } from "viem";
 import type { Address } from "viem";
 import {
-  Area,
   Bar,
+  BarChart,
   CartesianGrid,
   Cell,
-  ComposedChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -380,7 +379,7 @@ export function DoctorDashboardSection() {
         })}
       </div>
 
-      {/* Row 3 — 8/4 Split: Appointments Combo Chart + Next Upcoming Appointment Highlight */}
+      {/* Row 3 — 8/4 Split: Appointments Grouped Bar Chart + Next Upcoming Appointment Highlight */}
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="min-w-0 overflow-hidden lg:col-span-8">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
@@ -394,7 +393,7 @@ export function DoctorDashboardSection() {
                 Total
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#00D3C7]" />
+                <span className="h-2.5 w-2.5 rounded-[2px] bg-[#00D3C7]" />
                 Completed
               </span>
             </div>
@@ -406,13 +405,7 @@ export function DoctorDashboardSection() {
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={monthlyTrend} barSize={24}>
-                  <defs>
-                    <linearGradient id="doctor-completed-grad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00D3C7" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#00D3C7" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
+                <BarChart data={monthlyTrend} barGap={6} barCategoryGap="24%">
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                   <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
                   <YAxis allowDecimals={false} tick={axisTick} axisLine={false} tickLine={false} />
@@ -421,17 +414,17 @@ export function DoctorDashboardSection() {
                     dataKey="total"
                     name="Total Appointments"
                     fill="#2E37A4"
+                    barSize={18}
                     radius={[4, 4, 0, 0]}
                   />
-                  <Area
-                    type="monotone"
+                  <Bar
                     dataKey="completed"
                     name="Completed Appointments"
-                    stroke="#00D3C7"
-                    strokeWidth={2.5}
-                    fill="url(#doctor-completed-grad)"
+                    fill="#00D3C7"
+                    barSize={18}
+                    radius={[4, 4, 0, 0]}
                   />
-                </ComposedChart>
+                </BarChart>
               </ResponsiveContainer>
             )}
           </CardContent>
