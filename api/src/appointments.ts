@@ -1,17 +1,11 @@
-import { readFileSync } from 'node:fs';
 import {
   BadRequestException, Body, ConflictException, Controller, Get, Header, Module, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
+import { activeEscrow, bookedSql, chainId, escrow, registryAddress } from './common/chain.js';
 import { Database, DatabaseModule } from './database.js';
-
-const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-export const registryAddress = deployment.EHRRegistry.toLowerCase();
-export const activeEscrow = deployment.ConsultationEscrow.toLowerCase();
-const addresses = [activeEscrow, ...deployment.legacyEscrows.map(({ address }: { address: string }) => address.toLowerCase())];
-export const escrow = [deployment.chainId, addresses] as const;
 
 function transactionHash(value: unknown) {
   if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) {
@@ -19,24 +13,6 @@ function transactionHash(value: unknown) {
   }
   return value.toLowerCase();
 }
-
-// Events, including cancellations and rebookings, are ordered by their canonical log position.
-export const bookedSql = `
-  SELECT b.contract AS escrow, b.data->>'id' AS id, lower(b.data->>'patient') AS patient, lower(b.data->>'doctor') AS doctor,
-         b.data->>'slotId' AS "slotId", b.data->>'slotStart' AS "slotStart",
-         b.data->>'amountWei' AS "amountWei", b.tx_hash AS "transactionHash",
-         CASE COALESCE(status.data->>'status', '1')
-           WHEN '1' THEN 'BOOKED' WHEN '2' THEN 'COMPLETED' WHEN '3' THEN 'CANCELLED'
-           WHEN '4' THEN 'CLAIMED' WHEN '5' THEN 'DISPUTED'
-         END AS status
-  FROM chain_events b
-  LEFT JOIN LATERAL (
-    SELECT data FROM chain_events s WHERE s.chain_id = b.chain_id AND s.contract = b.contract
-      AND s.name = 'StatusChanged' AND s.data->>'id' = b.data->>'id'
-      AND (s.block_number, s.log_index) > (b.block_number, b.log_index)
-    ORDER BY s.block_number DESC, s.log_index DESC LIMIT 1
-  ) status ON true
-  WHERE b.chain_id = $1 AND b.contract = ANY($2::text[]) AND b.name = 'Booked'`;
 
 @ApiCookieAuth(sessionCookie)
 @Controller('appointments')
@@ -131,7 +107,7 @@ class SlotsController {
              AND s.name = 'StatusChanged' AND s.data->>'id' = b.data->>'id' AND s.data->>'status' = '3'
          ))
        ORDER BY (slots.data->>'slotStart')::numeric, slots.data->>'slotId' LIMIT 100`,
-      [deployment.chainId, activeEscrow, doctor.toLowerCase(), registryAddress],
+      [chainId, activeEscrow, doctor.toLowerCase(), registryAddress],
     );
     return rows;
   }

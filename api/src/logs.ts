@@ -1,13 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { formatEther } from 'viem';
-import { activeEscrow, bookedSql, escrow } from './appointments.js';
 import { AuthModule, CurrentWallet, SessionGuard, sessionCookie } from './auth.js';
+import { activeEscrow, anchorSql, bookedSql, chainId, escrow, registryAddress } from './common/chain.js';
 import { Database, DatabaseModule } from './database.js';
-
-const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-const registryAddress = deployment.EHRRegistry.toLowerCase();
 
 export interface ServerActivityLogEntry {
   id: string;
@@ -46,13 +42,6 @@ function appointmentSeverity(status: string): 'critical' | 'warning' | 'success'
   return 'success';
 }
 
-const anchorSql = `
-  SELECT e.tx_hash FROM chain_events e
-  WHERE e.chain_id = $2 AND e.contract = $3 AND e.name = 'RecordAdded'
-    AND lower(e.data->>'patient') = r.owner_wallet AND lower(e.data->>'author') = r.author_wallet
-    AND e.data->>'ciphertextHash' = r.ciphertext_hash
-  ORDER BY e.block_number, e.log_index LIMIT 1`;
-
 @ApiTags('Activity logs')
 @ApiCookieAuth(sessionCookie)
 @Controller('logs')
@@ -81,7 +70,7 @@ class LogsController {
                   (${anchorSql}) AS "txHash"
            FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL
            ORDER BY r.created_at DESC, r.id DESC LIMIT 60`,
-          [wallet, deployment.chainId, registryAddress],
+          [wallet, chainId, registryAddress],
         ),
         this.db.query<{ id: string; recordId: string; doctor: string; doctorName: string | null; viewedAt: string }>(
           `SELECT v.id::text AS id, v.record_id AS "recordId", v.doctor_wallet AS doctor,
@@ -97,7 +86,7 @@ class LogsController {
            WHERE chain_id = $1 AND contract = $2 AND name IN ('AccessGranted', 'AccessRevoked')
              AND lower(data->>'patient') = $3
            ORDER BY block_number DESC, log_index DESC LIMIT 60`,
-          [deployment.chainId, registryAddress, wallet],
+          [chainId, registryAddress, wallet],
         ),
         this.db.query<{ escrow: string; id: string; doctor: string; slotStart: string; amountWei: string; transactionHash: string; status: string }>(
           bookedSql + ` AND lower(b.data->>'patient') = $3 ORDER BY b.block_number DESC, b.log_index DESC LIMIT 60`,
@@ -203,7 +192,7 @@ class LogsController {
                   (${anchorSql}) AS "txHash"
            FROM records r WHERE r.author_wallet = $1 AND r.deleted_at IS NULL
            ORDER BY r.created_at DESC, r.id DESC LIMIT 60`,
-          [wallet, deployment.chainId, registryAddress],
+          [wallet, chainId, registryAddress],
         ),
         this.db.query<{ id: string; recordId: string; owner: string; viewedAt: string }>(
           `SELECT id::text AS id, record_id AS "recordId", owner_wallet AS owner, viewed_at AS "viewedAt"
@@ -220,7 +209,7 @@ class LogsController {
                AND lower(data->>'doctor') = $3)
            )
            ORDER BY block_number DESC, log_index DESC LIMIT 60`,
-          [deployment.chainId, registryAddress, wallet, activeEscrow],
+          [chainId, registryAddress, wallet, activeEscrow],
         ),
         this.db.query<{ escrow: string; id: string; patient: string; slotStart: string; amountWei: string; transactionHash: string; status: string }>(
           bookedSql + ` AND lower(b.data->>'doctor') = $3 ORDER BY b.block_number DESC, b.log_index DESC LIMIT 60`,
@@ -369,7 +358,7 @@ class LogsController {
            WHERE e.chain_id = $1 AND e.contract = $2
              AND e.name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')
            ORDER BY e.block_number DESC, e.log_index DESC LIMIT 60`,
-          [deployment.chainId, registryAddress],
+          [chainId, registryAddress],
         ),
         this.db.query<{ escrow: string; id: string; patient: string; doctor: string; slotStart: string; amountWei: string; transactionHash: string; status: string }>(
           `SELECT * FROM (${bookedSql}) appointments ORDER BY "slotStart"::numeric DESC, id::numeric DESC LIMIT 60`,
@@ -381,7 +370,7 @@ class LogsController {
            WHERE chain_id = $1 AND contract = $2
              AND name IN ('AccessGranted', 'AccessRevoked', 'RecordAdded')
            ORDER BY block_number DESC, log_index DESC LIMIT 60`,
-          [deployment.chainId, registryAddress],
+          [chainId, registryAddress],
         ),
       ]);
 
@@ -483,7 +472,7 @@ class LogsController {
            AND name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')
            AND lower(data->>'doctor') = $3
          ORDER BY block_number DESC, log_index DESC LIMIT 30`,
-        [deployment.chainId, registryAddress, wallet],
+        [chainId, registryAddress, wallet],
       );
       for (const ev of ownEvents.rows) {
         entries.push({

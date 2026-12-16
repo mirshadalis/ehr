@@ -1,47 +1,21 @@
 import { createHash } from 'node:crypto';
 import {
   BadGatewayException, BadRequestException, Body, ConflictException, Controller, Delete,
-  ForbiddenException, Get, Header, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
+  Get, Header, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
   ServiceUnavailableException, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard } from './auth.js';
+import { anchorSql, chainId, hasLiveGrant, hex, registryAddress, requireLiveGrant } from './common/chain.js';
 import { Database } from './database.js';
 import { PinataStorage } from './pinata.js';
 import type { Pin } from './pinata.js';
-import { readFileSync } from 'node:fs';
-import { createPublicClient, http, parseAbi } from 'viem';
-import type { Address } from 'viem';
-import { baseSepolia } from 'viem/chains';
 
-const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
 const maxCiphertext = 10 * 1024 * 1024 + 16;
 const maxPendingPerAuthor = 20;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const accessAbi = parseAbi(['function hasAccess(address patient, address doctor) view returns (bool)']);
-
-async function hasLiveGrant(owner: string, doctor: string) {
-  const url = process.env.BASE_SEPOLIA_RPC_URL;
-  if (!url) throw new ServiceUnavailableException('Record authorization is unavailable');
-  const client = createPublicClient({ chain: baseSepolia, transport: http(url, { timeout: 5000, retryCount: 0 }) });
-  let allowed: boolean;
-  try {
-    if (await client.getChainId() !== baseSepolia.id) throw new Error('Unexpected chain');
-    allowed = await client.readContract({
-      address: deployment.EHRRegistry, abi: accessAbi, functionName: 'hasAccess',
-      args: [owner as Address, doctor as Address], blockTag: 'latest',
-    });
-  } catch {
-    throw new ServiceUnavailableException('Record authorization is unavailable');
-  }
-  return allowed;
-}
-
-async function requireLiveGrant(owner: string, doctor: string) {
-  if (!await hasLiveGrant(owner, doctor)) throw new ForbiddenException('No active record grant');
-}
 
 function storage() {
   const jwt = process.env.PINATA_JWT;
@@ -49,20 +23,6 @@ function storage() {
   if (!jwt || !gateway) throw new ServiceUnavailableException('Record storage is unavailable');
   return new PinataStorage(jwt, gateway);
 }
-
-function hex(value: unknown, length: number) {
-  if (typeof value !== 'string' || value.length !== length * 2 + 2 || !/^0x[0-9a-f]+$/i.test(value)) {
-    throw new BadRequestException('Invalid encrypted record metadata');
-  }
-  return value.toLowerCase();
-}
-
-const anchorSql = `
-  SELECT e.tx_hash FROM chain_events e
-  WHERE e.chain_id = $2 AND e.contract = $3 AND e.name = 'RecordAdded'
-  AND lower(e.data->>'patient') = r.owner_wallet AND lower(e.data->>'author') = r.author_wallet
-  AND e.data->>'ciphertextHash' = r.ciphertext_hash
-  ORDER BY e.block_number, e.log_index LIMIT 1`;
 
 @Controller('records')
 @UseGuards(SessionGuard, RolesGuard)
@@ -110,7 +70,7 @@ class RecordsController {
       const pending = await client.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM records r
          WHERE r.author_wallet = $1 AND r.deleted_at IS NULL AND NOT EXISTS (${anchorSql})`,
-        [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase()],
+        [wallet, chainId, registryAddress],
       );
       if ((pending.rows[0]?.count ?? 0) >= maxPendingPerAuthor) {
         throw new ConflictException('Too many unanchored pending uploads; anchor or delete existing records first');
@@ -163,7 +123,7 @@ class RecordsController {
          SELECT 1 FROM record_keys k WHERE k.record_id = r.id AND k.recipient = $4
        )))
        ORDER BY created_at DESC, id DESC LIMIT 100`,
-      [owner, deployment.chainId, deployment.EHRRegistry.toLowerCase(), wallet],
+      [owner, chainId, registryAddress, wallet],
     );
     return rows;
   }
@@ -183,7 +143,7 @@ class RecordsController {
        FROM records r JOIN record_keys k ON k.record_id = r.id AND k.recipient = $1
        JOIN LATERAL (${anchorSql}) anchor ON true
        WHERE r.owner_wallet = $5 AND r.deleted_at IS NULL AND r.id = $4`,
-      [wallet, deployment.chainId, deployment.EHRRegistry.toLowerCase(), id, owner],
+      [wallet, chainId, registryAddress, id, owner],
     );
     if (!record) throw new NotFoundException('Record unavailable');
     const pinata = storage();
@@ -302,7 +262,7 @@ class AccessHistoryController {
          WHERE chain_id = $1 AND contract = $2 AND name IN ('AccessGranted', 'AccessRevoked')
            AND lower(data->>'patient') = $3
          ORDER BY block_number DESC, log_index DESC LIMIT 100`,
-        [deployment.chainId, deployment.EHRRegistry.toLowerCase(), wallet],
+        [chainId, registryAddress, wallet],
       ),
       this.db.query(
         `SELECT v.record_id AS "recordId", v.doctor_wallet AS doctor, u.name AS "doctorName", v.viewed_at AS "viewedAt"
@@ -327,7 +287,7 @@ class DoctorPatientsController {
        WHERE chain_id = $1 AND contract = $2 AND name = 'AccessGranted'
          AND lower(data->>'doctor') = $3 AND lower(data->>'patient') > $4
        ORDER BY wallet LIMIT 26`,
-      [deployment.chainId, deployment.EHRRegistry.toLowerCase(), doctor, cursor],
+      [chainId, registryAddress, doctor, cursor],
     );
     const page = rows.slice(0, 25);
     const patients: string[] = [];
@@ -368,7 +328,7 @@ class DoctorPatientsController {
          AND EXISTS (SELECT 1 FROM record_keys k WHERE k.record_id = r.id AND k.recipient = $4)
        GROUP BY g.wallet, u.name
        ORDER BY g.wallet`,
-      [patients, deployment.chainId, deployment.EHRRegistry.toLowerCase(), doctor],
+      [patients, chainId, registryAddress, doctor],
     );
     return { patients: rows, nextCursor };
   }

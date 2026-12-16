@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { Controller, Get, Header, Module, Res, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -6,46 +5,15 @@ import type { Response } from 'express';
 import { createPublicClient, http } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
+import { chainId, trackedContractAddresses as contracts, trackedContracts } from './common/chain.js';
 import { Database, DatabaseModule } from './database.js';
-
-const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-
-type TrackedContract = {
-  name: string;
-  role: 'Active' | 'Active Escrow' | 'Historical Settlement Only';
-  address: string;
-  startBlock: number;
-};
-
-const trackedContracts: TrackedContract[] = [
-  {
-    name: 'EHRRegistry',
-    role: 'Active',
-    address: deployment.EHRRegistry.toLowerCase(),
-    startBlock: Number(deployment.deploymentBlocks.EHRRegistry),
-  },
-  {
-    name: 'ConsultationEscrow',
-    role: 'Active Escrow',
-    address: deployment.ConsultationEscrow.toLowerCase(),
-    startBlock: Number(deployment.deploymentBlocks.ConsultationEscrow),
-  },
-  ...deployment.legacyEscrows.map((legacy: { address: string; startBlock: number }) => ({
-    name: 'ConsultationEscrow (Legacy)',
-    role: 'Historical Settlement Only' as const,
-    address: legacy.address.toLowerCase(),
-    startBlock: Number(legacy.startBlock),
-  })),
-];
-
-const contracts = trackedContracts.map((entry) => entry.address);
 
 async function finalizedHeight() {
   const url = process.env.BASE_SEPOLIA_RPC_URL;
   if (!url) throw new Error('RPC configuration missing');
   const client = createPublicClient({ chain: baseSepolia, transport: http(url, { timeout: 3500, retryCount: 0 }) });
   const [chain, block] = await Promise.all([client.getChainId(), client.getBlock({ blockTag: 'finalized' })]);
-  if (chain !== deployment.chainId) throw new Error('Unexpected RPC chain');
+  if (chain !== chainId) throw new Error('Unexpected RPC chain');
   return block.number;
 }
 
@@ -98,7 +66,7 @@ class HealthController {
     const [checkpoints, finalized, storage] = await Promise.allSettled([
       this.db.query<{ last_block: string }>(
         'SELECT last_block FROM indexer_state WHERE chain_id = $1 AND contract = ANY($2::text[])',
-        [deployment.chainId, contracts],
+        [chainId, contracts],
       ),
       finalizedHeight(),
       storageAvailable(),
@@ -144,7 +112,7 @@ class AdminSystemController {
       timed(() =>
         this.db.query<{ contract: string; last_block: string }>(
           'SELECT contract, last_block FROM indexer_state WHERE chain_id = $1 AND contract = ANY($2::text[])',
-          [deployment.chainId, contracts],
+          [chainId, contracts],
         ),
       ),
       timed(() => finalizedHeight()),
@@ -195,7 +163,7 @@ class AdminSystemController {
     return {
       checkedAt: new Date().toISOString(),
       status: Object.values(services).every((s) => s === 'up') ? 'ok' : 'degraded',
-      chainId: deployment.chainId,
+      chainId,
       finalizedBlock: finalizedBlock !== null ? finalizedBlock.toString() : null,
       lagBlocks: maxLag !== null ? maxLag.toString() : null,
       services,
