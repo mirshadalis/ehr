@@ -8,9 +8,9 @@ import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, Ses
 import { Database, DatabaseModule } from './database.js';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
-const activeEscrow = deployment.ConsultationEscrow.toLowerCase();
+export const activeEscrow = deployment.ConsultationEscrow.toLowerCase();
 const addresses = [activeEscrow, ...deployment.legacyEscrows.map(({ address }: { address: string }) => address.toLowerCase())];
-const escrow = [deployment.chainId, addresses];
+export const escrow = [deployment.chainId, addresses] as const;
 
 function transactionHash(value: unknown) {
   if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) {
@@ -20,7 +20,7 @@ function transactionHash(value: unknown) {
 }
 
 // Events, including cancellations and rebookings, are ordered by their canonical log position.
-const bookedSql = `
+export const bookedSql = `
   SELECT b.contract AS escrow, b.data->>'id' AS id, lower(b.data->>'patient') AS patient, lower(b.data->>'doctor') AS doctor,
          b.data->>'slotId' AS "slotId", b.data->>'slotStart' AS "slotStart",
          b.data->>'amountWei' AS "amountWei", b.tx_hash AS "transactionHash",
@@ -133,12 +133,22 @@ class SlotsController {
 class AdminAppointmentsController {
   constructor(private readonly db: Database) {}
 
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async listAll() {
+    const { rows } = await this.db.query(
+      `SELECT * FROM (${bookedSql}) appointments
+       ORDER BY "slotStart"::numeric DESC, id::numeric DESC LIMIT 100`, [...escrow],
+    );
+    return rows;
+  }
+
   @Get('disputes')
   @Header('Cache-Control', 'no-store')
   async disputes() {
     const { rows } = await this.db.query(
       `SELECT * FROM (${bookedSql}) appointments WHERE status = 'DISPUTED'
-       ORDER BY id::numeric DESC LIMIT 100`, escrow,
+       ORDER BY id::numeric DESC LIMIT 100`, [...escrow],
     );
     return rows;
   }
