@@ -39,7 +39,7 @@ docker compose up -d --wait postgres
 
 Apply the API database migrations with `npm exec -w api -- prisma migrate deploy`. The wallet sign-in integration test uses the configured local database and runs with `npm run test:auth -w api`. The sign-in origin defaults to `http://127.0.0.1:3000` and can be set with `WEB_ORIGIN`.
 
-With the API running, open [Swagger UI](http://127.0.0.1:3001/docs) or fetch the [OpenAPI JSON](http://127.0.0.1:3001/docs-json).
+With the API running in development, open [Swagger UI](http://127.0.0.1:3001/docs) or fetch the [OpenAPI JSON](http://127.0.0.1:3001/docs-json). In production (`NODE_ENV=production`), Swagger is disabled by default unless `ENABLE_SWAGGER=1` is set. Set `API_TRUST_PROXY=1` when deploying behind a reverse proxy (enabled automatically on Vercel).
 
 Open the portal at [http://127.0.0.1:3000/](http://127.0.0.1:3000/) with the API, web app, and indexer running to try the synthetic wallet workflow, or visit [/test](http://127.0.0.1:3000/test) for the isolated offline clinic sandbox. The Next.js app proxies same-origin `/api/*` requests to `EHR_API_UPSTREAM` (defaulting to `http://127.0.0.1:3001` in local development) so HttpOnly session cookies stay on one origin. For a custom API origin, set `NEXT_PUBLIC_API_ORIGIN` or `EHR_API_UPSTREAM`.
 
@@ -76,16 +76,20 @@ Doctors with a live grant can provide the patient's address and a second wrapped
 
 A wallet signature over the versioned encryption message derives the record-encryption identity. Treat that signature as a secret. A wallet that produces a different signature for the same message may lose access to existing wrapped keys.
 
-Run `npm run test:crypto -w web` for the synthetic record round trip and tamper checks. Run `npm run test:storage -w api` for the ciphertext transport test. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.
+Run `npm run test:crypto -w web`, `npm run test:vitals -w web`, and `npm run test:portal -w web` for client-side record encryption, vitals parsing, RBAC route access, clinical file validation, and log PHI redaction checks. Run `npm run test:storage -w api` and `npm run test:portal -w api` for ciphertext transport, security headers, and portal API telemetry tests. To exercise the real Pinata service, set `PINATA_JWT` and your HTTPS gateway origin in `PINATA_GATEWAY_URL` in the local environment file, then set `EHR_LIVE_PINATA=1` for the storage test. It pins one encrypted synthetic record, downloads and decrypts it, and unpins it.
 
 For the finalized API round trip, run `npm run test:records:live` with the local PostgreSQL database, Base Sepolia RPC, and Pinata configured. Use a disposable `DEPLOYER_PRIVATE_KEY` registered as a patient with its encryption key already published. The command spends testnet gas to anchor one synthetic record, waits for finality, downloads and decrypts through the API, and removes the fixture. Its on-chain digest remains visible.
 
 Recipients can retain files they already downloaded. Chain history is permanent. Encrypted copies on IPFS may outlive unpinning.
 
 
-## Integrated portal routes and telemetry API
+## Workspace structure and portal routes
 
-The `web` workspace hosts the full role-scoped Next.js 16 portal with same-origin `/api/[...path]` forwarding and optimistic server-side session gating (`web/proxy.ts`):
+The monorepo is organized into three npm workspaces:
+
+- `contracts/` — Solidity contracts (`EHRRegistry`, `ConsultationEscrow`), Hardhat 3 tests, and Base Sepolia ABI/deployment manifest (`contracts/abi/base-sepolia.json`).
+- `api/` — NestJS API and finalized event indexer organized into `api/src/common/` (shared chain config/SQL helpers, PostgreSQL pool, Pinata client), `api/src/indexer/` (block indexer, doctor status sync, stale record cleanup), and `api/src/modules/` (`auth`, `profile`, `records`, `appointments`, `admin`, `logs`, `health`), with root entrypoints (`app.ts`, `main.ts`, `indexer-runner.ts`).
+- `web/` — Role-scoped Next.js 16 portal using `web/app/(auth)/` (public auth & onboarding), `web/app/(portal)/` (authenticated role-gated workspace), `web/app/api/[...path]/` (same-origin API proxy), and `web/proxy.ts` (optimistic session gating):
 
 - **Public & auth**: `/` (landing), `/login` (SIWE wallet sign-in), `/register` (patient onboarding & doctor application), `/test` (offline sandbox demo with isolated in-memory state).
 - **Patient portal**: `/dashboard`, `/records` (client-side AES-256-GCM vault with author-safe anchor retry and inline preview), `/access` (on-chain grants, X25519 key sharing, revocation), `/vitals` (encrypted Fitbit sample telemetry), `/doctors` (verified clinician directory), `/appointments` (escrow slot booking and settlement), `/profile`, `/logs`.
