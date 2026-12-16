@@ -5,6 +5,7 @@ import type { Address, Hex } from 'viem';
 const encoder = new TextEncoder();
 const namespace = 'Blockchain EHR | Base Sepolia | encryption v1';
 export const maxPlaintextBytes = 10 * 1024 * 1024;
+export const recommendedStagingBytes = 1024 * 1024; // 1 MiB recommended for hosted staging (Vercel 4.5 MB limit)
 export type RecordContext = { patient: Address; recordId: string };
 export type WrappedKey = { ephemeralPublicKey: Hex; iv: Hex; wrappedKey: Hex };
 export type EncryptedRecord = { ciphertext: Uint8Array<ArrayBuffer>; iv: Hex; ciphertextHash: Hex };
