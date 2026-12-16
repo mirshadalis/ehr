@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Controller, Get, Header, Module, Res, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { createPublicClient, http } from 'viem';
 import { baseSepolia } from 'viem/chains';
@@ -65,13 +66,35 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ value: T; latencyMs: nu
   return { value, latencyMs: Math.round(performance.now() - started) };
 }
 
+const healthCacheTtlMs = 15_000;
+
+type CachedHealth = {
+  expiresAt: number;
+  httpStatus: number;
+  body: {
+    status: 'ok' | 'degraded';
+    services: Record<'api' | 'database' | 'rpc' | 'pinata' | 'indexer', 'up' | 'down'>;
+    lagBlocks: string | null;
+  };
+};
+
 @Controller('health')
+@UseGuards(ThrottlerGuard)
+@Throttle({ default: { limit: 30, ttl: 60_000 } })
 class HealthController {
+  private cached: CachedHealth | null = null;
+
   constructor(private readonly db: Database) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
   async health(@Res({ passthrough: true }) response: Response) {
+    const useCache = process.env.NODE_ENV !== 'test';
+    if (useCache && this.cached && Date.now() < this.cached.expiresAt) {
+      response.status(this.cached.httpStatus);
+      return this.cached.body;
+    }
+
     const [checkpoints, finalized, storage] = await Promise.allSettled([
       this.db.query<{ last_block: string }>(
         'SELECT last_block FROM indexer_state WHERE chain_id = $1 AND contract = ANY($2::text[])',
@@ -90,15 +113,20 @@ class HealthController {
     }
     const healthyIndexer = lagBlocks !== null && BigInt(lagBlocks) <= 200n;
     const services = {
-      api: 'up',
-      database: checkpoints.status === 'fulfilled' ? 'up' : 'down',
-      rpc: finalized.status === 'fulfilled' ? 'up' : 'down',
-      pinata: storage.status === 'fulfilled' && storage.value ? 'up' : 'down',
-      indexer: healthyIndexer ? 'up' : 'down',
+      api: 'up' as const,
+      database: checkpoints.status === 'fulfilled' ? ('up' as const) : ('down' as const),
+      rpc: finalized.status === 'fulfilled' ? ('up' as const) : ('down' as const),
+      pinata: storage.status === 'fulfilled' && storage.value ? ('up' as const) : ('down' as const),
+      indexer: healthyIndexer ? ('up' as const) : ('down' as const),
     };
     const ok = Object.values(services).every((state) => state === 'up');
-    response.status(ok ? 200 : 503);
-    return { status: ok ? 'ok' : 'degraded', services, lagBlocks };
+    const httpStatus = ok ? 200 : 503;
+    const body = { status: ok ? ('ok' as const) : ('degraded' as const), services, lagBlocks };
+    if (useCache) {
+      this.cached = { expiresAt: Date.now() + healthCacheTtlMs, httpStatus, body };
+    }
+    response.status(httpStatus);
+    return body;
   }
 }
 
@@ -181,5 +209,8 @@ class AdminSystemController {
   }
 }
 
-@Module({ imports: [AuthModule, DatabaseModule], controllers: [HealthController, AdminSystemController] })
+@Module({
+  imports: [AuthModule, DatabaseModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }])],
+  controllers: [HealthController, AdminSystemController],
+})
 export class HealthModule {}
