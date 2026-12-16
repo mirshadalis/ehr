@@ -126,7 +126,7 @@ function DoctorsWorkspace() {
                       <div className="min-w-0">
                         <CardTitle className="truncate">{doc.name}</CardTitle>
                         <CardDescription className="mt-0.5">
-                          {meta ? `${meta.specialty} · ${meta.experience}` : "Verified Clinician"}
+                          {meta ? `${meta.specialty} · ${meta.experience} experience` : "Verified Clinician"}
                         </CardDescription>
                       </div>
                     </div>

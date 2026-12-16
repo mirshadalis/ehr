@@ -769,9 +769,9 @@ function LandingContent() {
       </main>
 
       <footer className="relative z-10 border-t border-border bg-card py-4">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>&copy; 2026 {siteConfig.name}</span>
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-1 px-4 text-center text-xs text-muted-foreground sm:px-6">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            <span>&copy; 2025 {siteConfig.name}</span>
             <span aria-hidden="true">·</span>
             <span>
               Designed &amp; developed by{" "}
@@ -785,9 +785,6 @@ function LandingContent() {
               </a>
             </span>
           </div>
-          <p className="font-mono text-2xs text-muted-foreground/80">
-            AES-256-GCM · Base Sepolia Testnet
-          </p>
         </div>
       </footer>
     </div>

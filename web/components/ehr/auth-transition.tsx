@@ -1,7 +1,6 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { LogoMark } from "@/components/ui/logo";
 
 export interface AuthTransitionState {
   active: boolean;
@@ -46,12 +45,8 @@ export function AuthTransitionOverlay({ state }: { state: AuthTransitionState | 
               className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full blur-3xl"
             />
 
-            <div className="relative flex justify-center">
-              <LogoMark />
-            </div>
-
             {/* Unified 68x68 SVG Stage: Smooth Orbital Arc -> Continuous Checkmark Draw */}
-            <div className="relative mx-auto mt-7 flex h-[72px] w-[72px] items-center justify-center">
+            <div className="relative mx-auto mt-1 flex h-[72px] w-[72px] items-center justify-center">
               {/* Gentle emerald expansion ripple once verified */}
               {isReady && (
                 <motion.span

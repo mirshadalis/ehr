@@ -154,7 +154,7 @@ function AppointmentsWorkspace() {
           subtitle: meta
             ? `${meta.specialty} · ${meta.department}`
             : shortAddress(doc.wallet, 6),
-          badge: meta ? meta.experience : "Verified",
+          badge: "Verified",
           badgeVariant: "success",
           avatarName: doc.name,
           keywords: `${doc.name} ${doc.wallet} ${meta?.specialty ?? ""}`,
