@@ -146,6 +146,7 @@ class RecordsController {
     if (owner !== wallet) await requireLiveGrant(owner, wallet);
     const { rows } = await this.db.query(
       `SELECT r.id, r.category, r.created_at AS "createdAt",
+              r.author_wallet AS author,
               r.ciphertext_hash AS "ciphertextHash", EXISTS (${anchorSql}) AS confirmed
        FROM records r WHERE r.owner_wallet = $1 AND r.deleted_at IS NULL
        AND ($1 = $4 OR ((r.author_wallet = $4 OR EXISTS (${anchorSql})) AND EXISTS (
