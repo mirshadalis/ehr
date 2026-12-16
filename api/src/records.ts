@@ -299,9 +299,7 @@ class AccessHistoryController {
 class DoctorPatientsController {
   constructor(private readonly db: Database) {}
 
-  @Get()
-  @Header('Cache-Control', 'no-store')
-  async list(@CurrentWallet() doctor: string, @Query('after') after?: string) {
+  private async liveGrantedPage(doctor: string, after?: string) {
     const cursor = after === undefined ? '' : hex(after, 20);
     const { rows } = await this.db.query<{ wallet: string }>(
       `SELECT DISTINCT lower(data->>'patient') AS wallet FROM chain_events
@@ -315,7 +313,43 @@ class DoctorPatientsController {
     for (const { wallet } of page) {
       if (await hasLiveGrant(wallet, doctor)) patients.push(wallet);
     }
-    return { patients, nextCursor: rows.length > 25 ? page.at(-1)?.wallet : null };
+    return { patients, nextCursor: rows.length > 25 ? page.at(-1)?.wallet ?? null : null };
+  }
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async list(@CurrentWallet() doctor: string, @Query('after') after?: string) {
+    return this.liveGrantedPage(doctor, after);
+  }
+
+  @Get('profiles')
+  @Header('Cache-Control', 'no-store')
+  async listProfiles(@CurrentWallet() doctor: string, @Query('after') after?: string) {
+    const { patients, nextCursor } = await this.liveGrantedPage(doctor, after);
+    if (patients.length === 0) return { patients: [], nextCursor };
+    const { rows } = await this.db.query<{
+      wallet: string;
+      name: string | null;
+      recordCount: number;
+      confirmedCount: number;
+      lastRecordAt: string | null;
+    }>(
+      `WITH granted AS (SELECT unnest($1::text[]) AS wallet)
+       SELECT g.wallet,
+              u.name,
+              count(r.id)::int AS "recordCount",
+              count(r.id) FILTER (WHERE EXISTS (${anchorSql}))::int AS "confirmedCount",
+              max(r.created_at) AS "lastRecordAt"
+       FROM granted g
+       LEFT JOIN users u ON u.wallet = g.wallet
+       LEFT JOIN records r ON r.owner_wallet = g.wallet AND r.deleted_at IS NULL
+         AND (r.author_wallet = $4 OR EXISTS (${anchorSql}))
+         AND EXISTS (SELECT 1 FROM record_keys k WHERE k.record_id = r.id AND k.recipient = $4)
+       GROUP BY g.wallet, u.name
+       ORDER BY g.wallet`,
+      [patients, deployment.chainId, deployment.EHRRegistry.toLowerCase(), doctor],
+    );
+    return { patients: rows, nextCursor };
   }
 }
 
