@@ -1,0 +1,8 @@
+# EHR
+
+Electronic Health Records (EHR) portal built with Next.js 16, React 19, TypeScript, and Tailwind CSS v4.
+
+## Portals
+- Patient Portal: encrypted medical records, doctor access sharing, personal vitals, and appointment booking.
+- Doctor Workstation: granted patient roster, SOAP charting, e-prescriptions, patient analytics, and schedule/fee management.
+- Admin Console: appointment & department statistics, clinician verification, escrow dispute resolution, system audit logs, and service health.
