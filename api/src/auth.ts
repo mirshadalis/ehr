@@ -71,6 +71,7 @@ export class WalletAuth {
       nonce: token(), uri: origin.origin, version: '1', issuedAt: now, expirationTime: expires,
       statement: 'Sign in to Blockchain EHR.',
     });
+    await this.db.query('DELETE FROM "auth_challenges" WHERE "expires_at" <= statement_timestamp()');
     await this.db.query(
       'INSERT INTO "auth_challenges" ("digest", "wallet", "expires_at") VALUES ($1, $2, $3)',
       [digest(binding + message), address.toLowerCase(), expires],
@@ -107,6 +108,7 @@ export class WalletAuth {
       [digest(binding + message), wallet, digest(session), sessionTtl, previous ? digest(previous) : null],
     );
     if (result.rowCount !== 1) throw new UnauthorizedException('Invalid or expired sign-in challenge');
+    await this.db.query('DELETE FROM "auth_sessions" WHERE "expires_at" <= statement_timestamp()').catch(() => undefined);
     return { session, wallet };
   }
 
