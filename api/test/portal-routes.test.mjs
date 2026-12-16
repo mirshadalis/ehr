@@ -67,6 +67,8 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
   const txHash1 = '0x' + '1'.repeat(64);
   const txHash2 = '0x' + '2'.repeat(64);
   const recordId = '00000000-0000-4000-8000-000000000099';
+  let auditQuery = null;
+  let slotsQuery = null;
 
   db.query = async (sql, params = []) => {
     const text = String(sql);
@@ -221,6 +223,17 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
         rowCount: 1,
       };
     }
+    if (text.includes('SELECT name AS action, data->>\'doctor\' AS doctor, tx_hash AS "transactionHash"')) {
+      auditQuery = { sql: text, params };
+      return {
+        rows: [{ action: 'DoctorVerified', doctor: doctorWallet, transactionHash: txHash2 }],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('SELECT slots.data->>\'slotId\' AS "slotId"')) {
+      slotsQuery = { sql: text, params };
+      return { rows: [], rowCount: 0 };
+    }
     return { rows: [], rowCount: 0 };
   };
 
@@ -229,9 +242,14 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
   try {
-    // 1. OpenAPI documents the new routes
+    // 1. OpenAPI documents the new routes and security headers are applied
     const docsRes = await fetch(`${baseUrl}/docs-json`);
     assert.equal(docsRes.status, 200);
+    assert.equal(docsRes.headers.get('x-powered-by'), null);
+    assert.equal(docsRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(docsRes.headers.get('x-frame-options'), 'DENY');
+    assert.equal(docsRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(docsRes.headers.get('x-permitted-cross-domain-policies'), 'none');
     const spec = await docsRes.json();
     assert.ok(spec.paths['/logs']?.get);
     assert.ok(spec.paths['/admin/stats']?.get);
@@ -239,11 +257,12 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     assert.ok(spec.paths['/admin/system']?.get);
     assert.ok(spec.paths['/doctor/patients/profiles']?.get);
 
-    // 2. GET /records includes author wallet
+    // 2. GET /records includes author wallet and Cache-Control: no-store
     const recsRes = await fetch(`${baseUrl}/records`, {
       headers: { cookie: `ehr_session=${patientToken}` },
     });
     assert.equal(recsRes.status, 200);
+    assert.equal(recsRes.headers.get('cache-control'), 'no-store');
     const recs = await recsRes.json();
     assert.equal(recs[0].author, patientWallet);
 
@@ -332,9 +351,69 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
       false,
       'Admin logs must never leak patient names (PHI redaction)',
     );
+
+    // 7. GET /admin/audit scopes to Base Sepolia chain_id and EHRRegistry contract
+    const auditRes = await fetch(`${baseUrl}/admin/audit`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(auditRes.status, 200);
+    assert.equal((await auditRes.json()).length, 1);
+    assert.ok(auditQuery);
+    assert.ok(auditQuery.sql.includes('WHERE chain_id = $1 AND contract = $2'));
+    assert.deepEqual(auditQuery.params, [deployment.chainId, deployment.EHRRegistry.toLowerCase()]);
+
+    // 8. GET /slots filters out suspended doctors by both profile status and registry events
+    const slotsRes = await fetch(`${baseUrl}/slots?doctor=${doctorWallet}`, {
+      headers: { cookie: `ehr_session=${patientToken}` },
+    });
+    assert.equal(slotsRes.status, 200);
+    assert.ok(slotsQuery);
+    assert.ok(slotsQuery.sql.includes("u.status = 'SUSPENDED'"));
+    assert.ok(slotsQuery.sql.includes("IS DISTINCT FROM 'DoctorSuspended'"));
+    assert.deepEqual(slotsQuery.params, [
+      deployment.chainId,
+      deployment.ConsultationEscrow.toLowerCase(),
+      doctorWallet,
+      deployment.EHRRegistry.toLowerCase(),
+    ]);
   } finally {
     await app.close();
     rpc.closeAllConnections();
     rpc.close();
+  }
+});
+
+test('production mode disables Swagger docs by default while keeping security headers', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevOrigin = process.env.WEB_ORIGIN;
+  const prevSwagger = process.env.ENABLE_SWAGGER;
+
+  process.env.DATABASE_URL ??= 'postgresql://ehr:ehr@127.0.0.1:5432/ehr';
+  process.env.NODE_ENV = 'production';
+  process.env.WEB_ORIGIN = 'https://ehr.example.test';
+  delete process.env.ENABLE_SWAGGER;
+
+  const app = await createApp();
+  await app.listen(0, '127.0.0.1');
+  const address = app.getHttpServer().address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get('x-powered-by'), null);
+    assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
+
+    assert.equal((await fetch(`${baseUrl}/docs-json`)).status, 404);
+    assert.equal((await fetch(`${baseUrl}/docs`)).status, 404);
+  } finally {
+    await app.close();
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevOrigin === undefined) delete process.env.WEB_ORIGIN;
+    else process.env.WEB_ORIGIN = prevOrigin;
+    if (prevSwagger === undefined) delete process.env.ENABLE_SWAGGER;
+    else process.env.ENABLE_SWAGGER = prevSwagger;
   }
 });
