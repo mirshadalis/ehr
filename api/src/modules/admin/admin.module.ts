@@ -62,8 +62,8 @@ class AdminController {
       this.db.query<{ total: number }>(
         'SELECT count(*)::int AS total FROM records WHERE deleted_at IS NULL',
       ),
-      this.db.query<{ doctor: string; slotStart: string; amountWei: string; status: BookingStatus }>(
-        `SELECT doctor, "slotStart", "amountWei", status FROM (${bookedSql}) appointments`,
+      this.db.query<{ doctor: string; patient: string; slotStart: string; amountWei: string; status: BookingStatus }>(
+        `SELECT doctor, patient, "slotStart", "amountWei", status FROM (${bookedSql}) appointments`,
         [...escrow],
       ),
       this.db.query<{ doctor: string; openSlots: number }>(
@@ -147,13 +147,35 @@ class AdminController {
 
     const doctorMap = new Map<
       string,
-      { wallet: string; openSlots: number; totalAppointments: number; completedAppointments: number; feeWei: string | null; settledWei: bigint }
+      {
+        wallet: string;
+        openSlots: number;
+        totalAppointments: number;
+        completedAppointments: number;
+        bookedAppointments: number;
+        cancelledAppointments: number;
+        disputedAppointments: number;
+        patients: Set<string>;
+        feeWei: string | null;
+        settledWei: bigint;
+      }
     >();
     const ensureDoctor = (wallet: string) => {
       const key = wallet.toLowerCase();
       let entry = doctorMap.get(key);
       if (!entry) {
-        entry = { wallet: key, openSlots: 0, totalAppointments: 0, completedAppointments: 0, feeWei: null, settledWei: 0n };
+        entry = {
+          wallet: key,
+          openSlots: 0,
+          totalAppointments: 0,
+          completedAppointments: 0,
+          bookedAppointments: 0,
+          cancelledAppointments: 0,
+          disputedAppointments: 0,
+          patients: new Set<string>(),
+          feeWei: null,
+          settledWei: 0n,
+        };
         doctorMap.set(key, entry);
       }
       return entry;
@@ -172,9 +194,16 @@ class AdminController {
 
       const docEntry = ensureDoctor(booking.doctor);
       docEntry.totalAppointments += 1;
+      if (booking.patient) docEntry.patients.add(booking.patient.toLowerCase());
       if (isSettled) {
         docEntry.completedAppointments += 1;
         docEntry.settledWei += wei;
+      } else if (status === 'BOOKED') {
+        docEntry.bookedAppointments += 1;
+      } else if (status === 'CANCELLED') {
+        docEntry.cancelledAppointments += 1;
+      } else if (status === 'DISPUTED') {
+        docEntry.disputedAppointments += 1;
       }
 
       const slotMs = Number(booking.slotStart) * 1000;
@@ -225,6 +254,10 @@ class AdminController {
         openSlots: d.openSlots,
         totalAppointments: d.totalAppointments,
         completedAppointments: d.completedAppointments,
+        bookedAppointments: d.bookedAppointments,
+        cancelledAppointments: d.cancelledAppointments,
+        disputedAppointments: d.disputedAppointments,
+        uniquePatients: d.patients.size,
         feeWei: d.feeWei,
         settledWei: d.settledWei.toString(),
       })),

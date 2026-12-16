@@ -67,6 +67,7 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
   const txHash1 = '0x' + '1'.repeat(64);
   const txHash2 = '0x' + '2'.repeat(64);
   const recordId = '00000000-0000-4000-8000-000000000099';
+  const vitalsStore = [];
   let auditQuery = null;
   let slotsQuery = null;
 
@@ -136,15 +137,67 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     if (text.includes('SELECT count(*)::int AS total FROM records WHERE deleted_at IS NULL')) {
       return { rows: [{ total: 7 }], rowCount: 1 };
     }
-    if (text.includes('SELECT doctor, "slotStart", "amountWei", status FROM (')) {
+    if (text.includes('SELECT doctor, patient, "slotStart", "amountWei", status FROM (')) {
       return {
         rows: [
-          { doctor: doctorWallet, slotStart: String(nowSec - 3600), amountWei: '5000000000000000', status: 'COMPLETED' },
-          { doctor: doctorWallet, slotStart: String(nowSec + 3600), amountWei: '8000000000000000', status: 'BOOKED' },
-          { doctor: doctorWallet, slotStart: String(nowSec - 7200), amountWei: '6000000000000000', status: 'DISPUTED' },
+          { doctor: doctorWallet, patient: patientWallet, slotStart: String(nowSec - 3600), amountWei: '5000000000000000', status: 'COMPLETED' },
+          { doctor: doctorWallet, patient: patientWallet, slotStart: String(nowSec + 3600), amountWei: '8000000000000000', status: 'BOOKED' },
+          { doctor: doctorWallet, patient: revokedPatientWallet, slotStart: String(nowSec - 7200), amountWei: '6000000000000000', status: 'DISPUTED' },
         ],
         rowCount: 3,
       };
+    }
+    if (text.includes('SELECT a.id, a.patient, u.name AS "patientName", a."slotStart", a."amountWei", a.status')) {
+      return {
+        rows: [
+          { id: '1', patient: patientWallet, patientName: 'Secret Patient Name', slotStart: String(nowSec - 3600), amountWei: '5000000000000000', status: 'COMPLETED' },
+          { id: '2', patient: patientWallet, patientName: 'Secret Patient Name', slotStart: String(nowSec + 3600), amountWei: '8000000000000000', status: 'BOOKED' },
+          { id: '3', patient: revokedPatientWallet, patientName: null, slotStart: String(nowSec - 7200), amountWei: '6000000000000000', status: 'CANCELLED' },
+        ],
+        rowCount: 3,
+      };
+    }
+    if (text.includes('SELECT slots.data->>\'slotId\' AS "slotId", slots.data->>\'slotStart\' AS "slotStart"') && !text.includes('fee."amountWei"')) {
+      return {
+        rows: [
+          { slotId: '0x' + '6'.repeat(64), slotStart: String(nowSec + 86400) },
+          { slotId: '0x' + '7'.repeat(64), slotStart: String(nowSec + 86400 * 2) },
+        ],
+        rowCount: 2,
+      };
+    }
+    if (text.includes('FROM patient_vitals v')) {
+      const owner = params[0];
+      const rows = vitalsStore.filter((v) => v.patientWallet === owner);
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('INSERT INTO patient_vitals')) {
+      const row = {
+        id: params[0],
+        patientWallet: params[1],
+        authorWallet: params[2],
+        authorName: users.get(params[2])?.name ?? null,
+        recordedAt: params[3],
+        systolic: params[4],
+        diastolic: params[5],
+        heartRate: params[6],
+        spo2: params[7],
+        temperatureC: params[8],
+        weightKg: params[9],
+        heightCm: params[10],
+        glucoseMgDl: params[11],
+        notes: params[12],
+      };
+      vitalsStore.unshift(row);
+      return { rows: [row], rowCount: 1 };
+    }
+    if (text.includes('DELETE FROM patient_vitals WHERE id = $1')) {
+      const idx = vitalsStore.findIndex(
+        (v) => v.id === params[0] && (v.patientWallet === params[1] || v.authorWallet === params[1]),
+      );
+      if (idx === -1) return { rows: [], rowCount: 0 };
+      vitalsStore.splice(idx, 1);
+      return { rows: [], rowCount: 1 };
     }
     if (text.includes('AS "openSlots"')) {
       return { rows: [{ doctor: doctorWallet, openSlots: 4 }], rowCount: 1 };
@@ -256,6 +309,9 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     assert.ok(spec.paths['/admin/appointments']?.get);
     assert.ok(spec.paths['/admin/system']?.get);
     assert.ok(spec.paths['/doctor/patients/profiles']?.get);
+    assert.ok(spec.paths['/doctor/insights']?.get);
+    assert.ok(spec.paths['/vitals']?.get);
+    assert.ok(spec.paths['/vitals']?.post);
 
     // 2. GET /records includes author wallet and Cache-Control: no-store
     const recsRes = await fetch(`${baseUrl}/records`, {
@@ -305,6 +361,9 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     assert.equal(stats.totals.escrowVolumeWei, '5000000000000000');
     assert.equal(stats.dailyAppointments.length, 14);
     assert.equal(stats.doctorMetrics[0].openSlots, 4);
+    assert.equal(stats.doctorMetrics[0].bookedAppointments, 1);
+    assert.equal(stats.doctorMetrics[0].disputedAppointments, 1);
+    assert.equal(stats.doctorMetrics[0].uniquePatients, 2);
 
     const allApptsRes = await fetch(`${baseUrl}/admin/appointments`, {
       headers: { cookie: `ehr_session=${adminToken}` },
@@ -376,6 +435,106 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
       doctorWallet,
       deployment.EHRRegistry.toLowerCase(),
     ]);
+
+    // 9. GET /doctor/insights enforces DOCTOR role and computes trends, top patients, and weekly schedule
+    assert.equal(
+      (await fetch(`${baseUrl}/doctor/insights`, { headers: { cookie: `ehr_session=${patientToken}` } })).status,
+      403,
+    );
+    const insightsRes = await fetch(`${baseUrl}/doctor/insights`, {
+      headers: { cookie: `ehr_session=${doctorToken}` },
+    });
+    assert.equal(insightsRes.status, 200);
+    const insights = await insightsRes.json();
+    assert.equal(insights.totals.totalAppointments, 3);
+    assert.equal(insights.totals.booked, 1);
+    assert.equal(insights.totals.completed, 1);
+    assert.equal(insights.totals.cancelled, 1);
+    assert.equal(insights.totals.openSlots, 2);
+    assert.equal(insights.totals.uniquePatients, 2);
+    assert.equal(insights.monthlyTrend.length, 6);
+    assert.equal(insights.weeklySchedule.length, 7);
+    assert.equal(insights.topPatients[0].wallet, patientWallet);
+    assert.equal(insights.topPatients[0].appointments, 2);
+
+    // 10. /vitals enforces role, CSRF origin, range validation, live grant checks, and BMI computation
+    assert.equal(
+      (await fetch(`${baseUrl}/vitals`, { headers: { cookie: `ehr_session=${adminToken}` } })).status,
+      403,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/vitals`, {
+          method: 'POST',
+          headers: {
+            cookie: `ehr_session=${patientToken}`,
+            origin: 'https://evil.example',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ heartRate: 72 }),
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/vitals`, {
+          method: 'POST',
+          headers: {
+            cookie: `ehr_session=${patientToken}`,
+            origin: 'http://127.0.0.1:3000',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ systolic: 90, diastolic: 120 }),
+        })
+      ).status,
+      400,
+    );
+    const createVitalRes = await fetch(`${baseUrl}/vitals`, {
+      method: 'POST',
+      headers: {
+        cookie: `ehr_session=${patientToken}`,
+        origin: 'http://127.0.0.1:3000',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        systolic: 118,
+        diastolic: 76,
+        heartRate: 66,
+        spo2: 99,
+        temperatureC: 36.7,
+        weightKg: 72,
+        heightCm: 175,
+        glucoseMgDl: 92,
+        notes: 'Morning check',
+      }),
+    });
+    assert.equal(createVitalRes.status, 201);
+    const createdVital = await createVitalRes.json();
+    assert.equal(createdVital.bmi, 23.5);
+
+    const grantedDocVitals = await fetch(`${baseUrl}/vitals?patient=${patientWallet}`, {
+      headers: { cookie: `ehr_session=${doctorToken}` },
+    });
+    assert.equal(grantedDocVitals.status, 200);
+    const vitalsPayload = await grantedDocVitals.json();
+    assert.equal(vitalsPayload.summary.systolic, 118);
+    assert.equal(vitalsPayload.summary.bmi, 23.5);
+
+    const revokedDocVitals = await fetch(`${baseUrl}/vitals?patient=${revokedPatientWallet}`, {
+      headers: { cookie: `ehr_session=${doctorToken}` },
+    });
+    assert.equal(revokedDocVitals.status, 403);
+
+    const delVitalRes = await fetch(`${baseUrl}/vitals/${createdVital.id}`, {
+      method: 'DELETE',
+      headers: {
+        cookie: `ehr_session=${patientToken}`,
+        origin: 'http://127.0.0.1:3000',
+      },
+    });
+    assert.equal(delVitalRes.status, 200);
+    assert.deepEqual(await delVitalRes.json(), { deleted: true });
   } finally {
     await app.close();
     rpc.closeAllConnections();
