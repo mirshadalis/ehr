@@ -35,10 +35,12 @@ jobs:
       - run: npm ci
       - run: npm exec -w api -- prisma migrate deploy
       - run: npm run lint
+      - run: npm run typecheck -w web
       - run: npm run build
       - run: npm test -w contracts
       - run: npm run test:auth -w api
       - run: npm run test:indexer -w api
       - run: npm run test:storage -w api
+      - run: npm run test:portal -w api
       - run: npm run test:crypto -w web
       - run: npm run test:vitals -w web

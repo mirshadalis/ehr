@@ -6,9 +6,13 @@ COPY contracts/package.json contracts/
 COPY web/package.json web/
 RUN npm ci --workspace web --include-workspace-root
 COPY web/app web/app
+COPY web/components web/components
+COPY web/config web/config
 COPY web/lib web/lib
 COPY web/public web/public
-COPY web/tsconfig.json web/
+COPY web/store web/store
+COPY web/types web/types
+COPY web/tsconfig.json web/next.config.ts web/postcss.config.mjs web/proxy.ts web/
 COPY contracts/abi contracts/abi
 ARG NEXT_PUBLIC_API_ORIGIN=/api
 ENV NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN} NEXT_TELEMETRY_DISABLED=1
