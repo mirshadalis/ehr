@@ -88,19 +88,21 @@ Recipients can retain files they already downloaded. Chain history is permanent.
 The monorepo is organized into three npm workspaces:
 
 - `contracts/` — Solidity contracts (`EHRRegistry`, `ConsultationEscrow`), Hardhat 3 tests, and Base Sepolia ABI/deployment manifest (`contracts/abi/base-sepolia.json`).
-- `api/` — NestJS API and finalized event indexer organized into `api/src/common/` (shared chain config/SQL helpers, PostgreSQL pool, Pinata client), `api/src/indexer/` (block indexer, doctor status sync, stale record cleanup), and `api/src/modules/` (`auth`, `profile`, `records`, `appointments`, `admin`, `logs`, `health`), with root entrypoints (`app.ts`, `main.ts`, `indexer-runner.ts`).
+- `api/` — NestJS API and finalized event indexer organized into `api/src/common/` (shared chain config/SQL helpers, PostgreSQL pool, Pinata client), `api/src/indexer/` (block indexer, doctor status sync, stale record cleanup), and `api/src/modules/` (`auth`, `profile`, `records`, `appointments`, `vitals`, `admin`, `logs`, `health`), with root entrypoints (`app.ts`, `main.ts`, `indexer-runner.ts`).
 - `web/` — Role-scoped Next.js 16 portal using `web/app/(auth)/` (public auth & onboarding), `web/app/(portal)/` (authenticated role-gated workspace), `web/app/api/[...path]/` (same-origin API proxy), and `web/proxy.ts` (optimistic session gating):
 
 - **Public & auth**: `/` (landing), `/login` (SIWE wallet sign-in), `/register` (patient onboarding & doctor application), `/test` (offline sandbox demo with isolated in-memory state).
-- **Patient portal**: `/dashboard`, `/records` (client-side AES-256-GCM vault with author-safe anchor retry and inline preview), `/access` (on-chain grants, X25519 key sharing, revocation), `/vitals` (encrypted Fitbit sample telemetry), `/doctors` (verified clinician directory), `/appointments` (escrow slot booking and settlement), `/profile`, `/logs`.
-- **Doctor workstation**: `/dashboard`, `/doctor` (granted patient roster, clinical records, SOAP notes, e-prescriptions), `/doctor/analytics` (patient-wise charts & decrypted vitals, with `/patient` redirecting here), `/appointments` (escrow fee and 30-minute slot management), `/profile`, `/logs`.
-- **Admin governance**: `/admin` (live stats, verification queue, doctor roster, escrow disputes, governance audit), `/status` (live backend dependency health and per-contract indexer checkpoints), `/profile`, `/logs` (system-wide audit log with server-side PHI redaction).
+- **Patient portal**: `/dashboard` (KPIs, clinical vitals strip, My Doctors, prescriptions, recent activity), `/records` (client-side AES-256-GCM vault with author-safe anchor retry and inline preview), `/access` (on-chain grants, X25519 key sharing, revocation), `/vitals` (PostgreSQL clinical vitals log + encrypted Fitbit telemetry), `/doctors` (verified clinician directory), `/appointments` (escrow slot booking, settlement, and calendar), `/profile`, `/logs`.
+- **Doctor workstation**: `/dashboard` (per-doctor appointment insights, monthly trends, availability schedule, top patients), `/doctor` (granted patient roster, clinical records, SOAP notes, e-prescriptions), `/doctor/analytics` (patient-wise charts & decrypted vitals, with `/patient` redirecting here), `/appointments` (interactive Appointment Calendar, escrow fee, and 30-minute slot management), `/profile`, `/logs`.
+- **Admin governance**: `/admin` (live stats, per-doctor appointment insights, verification queue, doctor roster, escrow disputes, governance audit), `/appointments` (clinic-wide Appointment Calendar with doctor/status filtering and direct dispute resolution), `/status` (live backend dependency health and per-contract indexer checkpoints), `/profile`, `/logs` (system-wide audit log with server-side PHI redaction).
 
 Additional backend endpoints added for portal integration and telemetry (tested via `npm run test:portal -w api`):
 
 - `GET /records` — now includes `author` so pending anchor retries route only to the original uploader.
+- `GET /vitals`, `POST /vitals`, `DELETE /vitals/:id` — PostgreSQL-backed patient clinical vital signs (`patient_vitals`) with auto-computed BMI, range validation, CSRF protection, and live on-chain grant enforcement for clinician access.
 - `GET /doctor/patients/profiles` — doctor-only live-grant-filtered roster returning patient display names and shared record counts.
-- `GET /admin/stats` — admin-only live aggregates (user counts, undeleted record count, 14-day booking trend, escrow volume, per-doctor slots/fees/volume).
+- `GET /doctor/insights` — doctor-only appointment analytics, 6-month total vs. completed trend, status breakdown, weekday availability, and top patients ranking.
+- `GET /admin/stats` — admin-only live aggregates (user counts, undeleted record count, 14-day booking trend, escrow volume, per-doctor appointment breakdowns/slots/fees/volume).
 - `GET /admin/appointments` — admin-only list of indexed appointments across active and legacy escrows.
 - `GET /admin/system` — admin-only per-contract indexer checkpoints, finalized block height, per-contract lag, and probe latencies.
 - `GET /logs` — authenticated role-scoped activity/audit telemetry feed with strict server-side PHI redaction for administrators.
