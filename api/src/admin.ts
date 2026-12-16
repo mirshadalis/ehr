@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
-import { activeEscrow, bookedSql, escrow } from './appointments.js';
+import { activeEscrow, bookedSql, escrow, registryAddress } from './appointments.js';
 import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
 import { Database, DatabaseModule } from './database.js';
 
@@ -43,8 +43,11 @@ class AdminController {
   async audit() {
     const { rows } = await this.db.query(
       `SELECT name AS action, data->>'doctor' AS doctor, tx_hash AS "transactionHash"
-       FROM chain_events WHERE name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')
+       FROM chain_events
+       WHERE chain_id = $1 AND contract = $2
+         AND name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')
        ORDER BY block_number DESC, log_index DESC LIMIT 100`,
+      [escrow[0], registryAddress],
     );
     return rows;
   }

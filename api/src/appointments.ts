@@ -8,6 +8,7 @@ import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, Ses
 import { Database, DatabaseModule } from './database.js';
 
 const deployment = JSON.parse(readFileSync(new URL('../../contracts/abi/base-sepolia.json', import.meta.url), 'utf8'));
+export const registryAddress = deployment.EHRRegistry.toLowerCase();
 export const activeEscrow = deployment.ConsultationEscrow.toLowerCase();
 const addresses = [activeEscrow, ...deployment.legacyEscrows.map(({ address }: { address: string }) => address.toLowerCase())];
 export const escrow = [deployment.chainId, addresses] as const;
@@ -115,12 +116,22 @@ class SlotsController {
        FROM latest_slots slots CROSS JOIN fee
        LEFT JOIN latest_bookings b ON b.data->>'slotId' = slots.data->>'slotId'
        WHERE slots.name = 'SlotPublished' AND (slots.data->>'slotStart')::numeric > extract(epoch FROM now())
+         AND NOT EXISTS (
+           SELECT 1 FROM users u WHERE u.wallet = $3 AND u.status = 'SUSPENDED'
+         )
+         AND (
+           SELECT l.name FROM chain_events l
+           WHERE l.chain_id = $1 AND l.contract = $4
+             AND l.name IN ('DoctorApplied', 'DoctorVerified', 'DoctorSuspended')
+             AND lower(l.data->>'doctor') = $3
+           ORDER BY l.block_number DESC, l.log_index DESC LIMIT 1
+         ) IS DISTINCT FROM 'DoctorSuspended'
          AND (b.data IS NULL OR EXISTS (
            SELECT 1 FROM chain_events s WHERE s.chain_id = $1 AND s.contract = $2
              AND s.name = 'StatusChanged' AND s.data->>'id' = b.data->>'id' AND s.data->>'status' = '3'
          ))
        ORDER BY (slots.data->>'slotStart')::numeric, slots.data->>'slotId' LIMIT 100`,
-      [deployment.chainId, activeEscrow, doctor.toLowerCase()],
+      [deployment.chainId, activeEscrow, doctor.toLowerCase(), registryAddress],
     );
     return rows;
   }
