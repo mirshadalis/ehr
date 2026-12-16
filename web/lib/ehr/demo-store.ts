@@ -10,6 +10,13 @@ import {
   triggerBlobDownload,
 } from "./preview-detect";
 import type { DecryptedPreview, OwnerRecord } from "./owner-records";
+import {
+  buildVitalsSummary,
+  computeVitalBmi,
+  type ClinicalVitalReading,
+  type ClinicalVitalsResponse,
+  type CreateVitalInput,
+} from "./vitals-types";
 import { shortAddress } from "./wallet-encryption";
 
 const FITBIT_SAMPLE_SERIALIZED = JSON.stringify(fitbitSampleJson, null, 2);
@@ -363,6 +370,94 @@ export class DemoSandboxStore {
       action: "DoctorVerified",
       doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       transactionHash: mockHex(32),
+    },
+  ];
+
+  clinicalVitals: ClinicalVitalReading[] = [
+    {
+      id: "11111111-2222-4333-8444-555555555501",
+      patientWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      authorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      authorName: "Alex Rivera",
+      recordedAt: new Date(Date.now() - 86400_000 * 1).toISOString(),
+      systolic: 117,
+      diastolic: 74,
+      heartRate: 64,
+      spo2: 99,
+      temperatureC: 36.7,
+      weightKg: 73.4,
+      heightCm: 176,
+      bmi: 23.7,
+      glucoseMgDl: 91,
+      notes: "Morning resting check after light walk",
+    },
+    {
+      id: "11111111-2222-4333-8444-555555555502",
+      patientWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      authorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      authorName: "Dr. Elena Vasquez",
+      recordedAt: new Date(Date.now() - 86400_000 * 6).toISOString(),
+      systolic: 120,
+      diastolic: 76,
+      heartRate: 67,
+      spo2: 99,
+      temperatureC: 36.8,
+      weightKg: 73.8,
+      heightCm: 176,
+      bmi: 23.8,
+      glucoseMgDl: 93,
+      notes: "Routine clinic follow-up vitals",
+    },
+    {
+      id: "11111111-2222-4333-8444-555555555503",
+      patientWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      authorWallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      authorName: "Alex Rivera",
+      recordedAt: new Date(Date.now() - 86400_000 * 14).toISOString(),
+      systolic: 122,
+      diastolic: 78,
+      heartRate: 69,
+      spo2: 98,
+      temperatureC: 36.6,
+      weightKg: 74.1,
+      heightCm: 176,
+      bmi: 23.9,
+      glucoseMgDl: 95,
+      notes: "Home cuff measurement",
+    },
+    {
+      id: "11111111-2222-4333-8444-555555555504",
+      patientWallet: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      authorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      authorName: "Dr. Elena Vasquez",
+      recordedAt: new Date(Date.now() - 86400_000 * 2).toISOString(),
+      systolic: 128,
+      diastolic: 80,
+      heartRate: 70,
+      spo2: 99,
+      temperatureC: 36.7,
+      weightKg: 66.2,
+      heightCm: 164,
+      bmi: 24.6,
+      glucoseMgDl: 99,
+      notes: "Hypertension check — improved on Lisinopril 10mg",
+    },
+    {
+      id: "11111111-2222-4333-8444-555555555505",
+      patientWallet: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      authorWallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      authorName: "Dr. Elena Vasquez",
+      recordedAt: new Date(Date.now() - 86400_000 * 3).toISOString(),
+      systolic: 132,
+      diastolic: 82,
+      heartRate: 75,
+      spo2: 98,
+      temperatureC: 36.9,
+      weightKg: 84.5,
+      heightCm: 175,
+      bmi: 27.6,
+      glucoseMgDl: 138,
+      notes: "Diabetes review vitals",
     },
   ];
 
@@ -1248,8 +1343,95 @@ export class DemoSandboxStore {
     };
   }
 
-  handleApiJson<T>(path: string, init?: RequestInit): T {
-    if (path === "/doctors") {
+  handleApiJson<T>(path: string, init?: RequestInit, callerWallet?: Address | null): T {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const [pathname, rawQuery = ""] = path.split("?");
+    const params = new URLSearchParams(rawQuery);
+    const activeWallet = callerWallet ?? DEMO_CREDENTIALS[0].wallet;
+
+    if (pathname === "/vitals" && method === "GET") {
+      const targetWallet = (params.get("patient") ?? activeWallet).toLowerCase();
+      const history = this.clinicalVitals
+        .filter((v) => v.patientWallet.toLowerCase() === targetWallet)
+        .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime());
+      const response: ClinicalVitalsResponse = {
+        latest: history[0] ?? null,
+        summary: buildVitalsSummary(history),
+        history,
+      };
+      return response as T;
+    }
+
+    if (pathname === "/vitals" && method === "POST") {
+      const payload = typeof init?.body === "string" ? (JSON.parse(init.body) as CreateVitalInput) : {};
+      const patientWallet = (payload.patient || activeWallet) as Address;
+      const actor = this.resolveActorMeta(activeWallet);
+      const systolic = payload.systolic ?? null;
+      const diastolic = payload.diastolic ?? null;
+      const heartRate = payload.heartRate ?? null;
+      const spo2 = payload.spo2 ?? null;
+      const temperatureC = payload.temperatureC ?? null;
+      const weightKg = payload.weightKg ?? null;
+      const heightCm = payload.heightCm ?? null;
+      const glucoseMgDl = payload.glucoseMgDl ?? null;
+      if (
+        systolic === null &&
+        heartRate === null &&
+        spo2 === null &&
+        temperatureC === null &&
+        weightKg === null &&
+        heightCm === null &&
+        glucoseMgDl === null
+      ) {
+        throw new Error("Provide at least one vital sign measurement.");
+      }
+      if ((systolic === null) !== (diastolic === null)) {
+        throw new Error("Provide both systolic and diastolic blood pressure values.");
+      }
+      const created: ClinicalVitalReading = {
+        id: crypto.randomUUID(),
+        patientWallet,
+        authorWallet: activeWallet,
+        authorName: actor.label,
+        recordedAt: payload.recordedAt ? new Date(payload.recordedAt).toISOString() : new Date().toISOString(),
+        systolic,
+        diastolic,
+        heartRate,
+        spo2,
+        temperatureC,
+        weightKg,
+        heightCm,
+        bmi: computeVitalBmi(weightKg, heightCm),
+        glucoseMgDl,
+        notes: payload.notes?.trim() || null,
+      };
+      this.clinicalVitals.unshift(created);
+      this.pushLog({
+        roleScope: actor.role,
+        category: "records",
+        severity: "info",
+        action: "VitalsRecorded",
+        title: `Logged clinical vital signs${systolic && diastolic ? ` (${systolic}/${diastolic} mmHg)` : ""}`,
+        adminRedactedTitle: "Patient Clinical Vitals Recorded",
+        detail: `Saved vitals reading${heartRate ? ` · HR ${heartRate} bpm` : ""}${spo2 ? ` · SpO2 ${spo2}%` : ""}.`,
+        adminRedactedDetail: "PHI redacted — patient vitals entry saved.",
+        actorWallet: activeWallet,
+        actorLabel: actor.label,
+        targetWallet:
+          patientWallet.toLowerCase() !== activeWallet.toLowerCase() ? patientWallet : undefined,
+        resourceId: created.id,
+        tags: [],
+      });
+      return created as T;
+    }
+
+    if (pathname.startsWith("/vitals/") && method === "DELETE") {
+      const id = pathname.slice("/vitals/".length);
+      this.clinicalVitals = this.clinicalVitals.filter((v) => v.id !== id);
+      return { deleted: true } as T;
+    }
+
+    if (pathname === "/doctors") {
       return this.doctors
         .filter((d) => d.status === "ACTIVE")
         .map(({ wallet, name }) => ({ wallet, name })) as T;

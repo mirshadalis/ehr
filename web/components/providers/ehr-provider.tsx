@@ -619,7 +619,11 @@ export function EhrProvider({ children }: { children: React.ReactNode }) {
             // Ignore non-JSON body
           }
         }
-        return demoStore.handleApiJson<T>(path, init);
+        const res = demoStore.handleApiJson<T>(path, init, demoAccount?.wallet);
+        if (init?.method && init.method.toUpperCase() !== "GET") {
+          setLogVersion((v) => v + 1);
+        }
+        return res;
       }
       return apiJson<T>(path, init);
     },
