@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import deployment from '../../contracts/abi/base-sepolia.json' with { type: 'json' };
 import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
+import { Database } from '../dist/common/database.js';
 
 function sha256(value) {
   return createHash('sha256').update(value).digest('hex');

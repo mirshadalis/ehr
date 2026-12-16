@@ -5,7 +5,7 @@ import { ApiBody, ApiCookieAuth, ApiOperation, ApiQuery } from '@nestjs/swagger'
 import type { Request } from 'express';
 import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
 import { activeEscrow, bookedSql, chainId, escrow, registryAddress } from './common/chain.js';
-import { Database, DatabaseModule } from './database.js';
+import { Database, DatabaseModule } from './common/database.js';
 
 function transactionHash(value: unknown) {
   if (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/i.test(value)) {

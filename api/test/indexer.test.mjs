@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { Pool } from 'pg';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { reconcileDoctorStatuses } from '../dist/doctor-status.js';
-import { indexBatch } from '../dist/indexer.js';
-import { cleanExpiredRecords } from '../dist/record-cleanup.js';
+import { reconcileDoctorStatuses } from '../dist/indexer/doctor-status.js';
+import { indexBatch } from '../dist/indexer/indexer.js';
+import { cleanExpiredRecords } from '../dist/indexer/record-cleanup.js';
 
 test('finalized event ingestion resumes from PostgreSQL and deduplicates competing workers', async () => {
   const db = new Pool({ connectionString: env.DATABASE_URL });

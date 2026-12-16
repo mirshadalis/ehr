@@ -5,11 +5,11 @@ import { Pool } from 'pg';
 import { createPublicClient, getAddress, http } from 'viem';
 import type { Abi } from 'viem';
 import { baseSepolia } from 'viem/chains';
-import { reconcileDoctorStatuses } from './doctor-status.js';
-import { indexBatch } from './indexer.js';
-import type { IndexerContract } from './indexer.js';
-import { PinataStorage } from './pinata.js';
-import { cleanExpiredRecords } from './record-cleanup.js';
+import { reconcileDoctorStatuses } from './indexer/doctor-status.js';
+import { indexBatch } from './indexer/indexer.js';
+import type { IndexerContract } from './indexer/indexer.js';
+import { PinataStorage } from './common/pinata.js';
+import { cleanExpiredRecords } from './indexer/record-cleanup.js';
 
 const { env, argv } = process;
 const abiDirectory = new URL('../../contracts/abi/', import.meta.url);

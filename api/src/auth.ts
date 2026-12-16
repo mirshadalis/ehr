@@ -10,7 +10,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { getAddress, isHex, recoverMessageAddress } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
-import { Database, DatabaseModule } from './database.js';
+import { Database, DatabaseModule } from './common/database.js';
 
 const nonceTtl = 5 * 60 * 1000;
 const sessionTtl = 24 * 60 * 60 * 1000;

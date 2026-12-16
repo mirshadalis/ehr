@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { env } from 'node:process';
-import { PinataStorage } from '../dist/pinata.js';
+import { PinataStorage } from '../dist/common/pinata.js';
 import { encryptRecord, decryptRecord } from '../../web/lib/record-crypto.ts';
 
 const context = { patient: '0x0000000000000000000000000000000000000001', recordId: 'storage-check' };

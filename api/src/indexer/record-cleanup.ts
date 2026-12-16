@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { PinataStorage } from './pinata.js';
+import type { PinataStorage } from '../common/pinata.js';
 
 // Use the indexed block's timestamp. A stalled indexer must never age out an already anchored upload.
 export async function cleanExpiredRecords(
