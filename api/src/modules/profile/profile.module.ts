@@ -4,8 +4,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
-import { Database } from './common/database.js';
+import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from '../auth/auth.module.js';
+import { Database } from '../../common/database.js';
 
 const fields = 'wallet, role, name, status, public_key AS "publicKey", registration_number AS "registrationNumber"';
 

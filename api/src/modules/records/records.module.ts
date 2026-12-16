@@ -7,11 +7,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard } from './auth.js';
-import { anchorSql, chainId, hasLiveGrant, hex, registryAddress, requireLiveGrant } from './common/chain.js';
-import { Database } from './common/database.js';
-import { PinataStorage } from './common/pinata.js';
-import type { Pin } from './common/pinata.js';
+import { AuthModule, CurrentWallet, requireOrigin, RequireRoles, RolesGuard, SessionGuard } from '../auth/auth.module.js';
+import { anchorSql, chainId, hasLiveGrant, hex, registryAddress, requireLiveGrant } from '../../common/chain.js';
+import { Database } from '../../common/database.js';
+import { PinataStorage } from '../../common/pinata.js';
+import type { Pin } from '../../common/pinata.js';
 
 const maxCiphertext = 10 * 1024 * 1024 + 16;
 const maxPendingPerAuthor = 20;

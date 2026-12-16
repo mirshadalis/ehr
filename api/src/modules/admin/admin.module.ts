@@ -1,8 +1,8 @@
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
-import { activeEscrow, bookedSql, escrow, registryAddress } from './common/chain.js';
-import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
-import { Database, DatabaseModule } from './common/database.js';
+import { activeEscrow, bookedSql, escrow, registryAddress } from '../../common/chain.js';
+import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from '../auth/auth.module.js';
+import { Database, DatabaseModule } from '../../common/database.js';
 
 type BookingStatus = 'BOOKED' | 'COMPLETED' | 'CANCELLED' | 'CLAIMED' | 'DISPUTED';
 

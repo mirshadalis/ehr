@@ -1,9 +1,9 @@
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { formatEther } from 'viem';
-import { AuthModule, CurrentWallet, SessionGuard, sessionCookie } from './auth.js';
-import { activeEscrow, anchorSql, bookedSql, chainId, escrow, registryAddress } from './common/chain.js';
-import { Database, DatabaseModule } from './common/database.js';
+import { AuthModule, CurrentWallet, SessionGuard, sessionCookie } from '../auth/auth.module.js';
+import { activeEscrow, anchorSql, bookedSql, chainId, escrow, registryAddress } from '../../common/chain.js';
+import { Database, DatabaseModule } from '../../common/database.js';
 
 export interface ServerActivityLogEntry {
   id: string;

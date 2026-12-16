@@ -3,13 +3,13 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { AuthModule, sessionCookie, webOrigin } from './auth.js';
-import { ProfileModule } from './profile.js';
-import { AdminModule } from './admin.js';
-import { HealthModule } from './health.js';
-import { AppointmentsModule } from './appointments.js';
-import { LogsModule } from './logs.js';
-import { RecordsModule } from './records.js';
+import { AuthModule, sessionCookie, webOrigin } from './modules/auth/auth.module.js';
+import { ProfileModule } from './modules/profile/profile.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
+import { HealthModule } from './modules/health/health.module.js';
+import { AppointmentsModule } from './modules/appointments/appointments.module.js';
+import { LogsModule } from './modules/logs/logs.module.js';
+import { RecordsModule } from './modules/records/records.module.js';
 
 @Controller()
 class AppController {

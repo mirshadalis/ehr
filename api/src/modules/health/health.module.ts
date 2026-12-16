@@ -4,9 +4,9 @@ import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { createPublicClient, http } from 'viem';
 import { baseSepolia } from 'viem/chains';
-import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from './auth.js';
-import { chainId, trackedContractAddresses as contracts, trackedContracts } from './common/chain.js';
-import { Database, DatabaseModule } from './common/database.js';
+import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from '../auth/auth.module.js';
+import { chainId, trackedContractAddresses as contracts, trackedContracts } from '../../common/chain.js';
+import { Database, DatabaseModule } from '../../common/database.js';
 
 async function finalizedHeight() {
   const url = process.env.BASE_SEPOLIA_RPC_URL;
