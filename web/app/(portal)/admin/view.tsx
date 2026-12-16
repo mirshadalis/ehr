@@ -19,6 +19,7 @@ import {
 import {
   AlertTriangle,
   CalendarClock,
+  CalendarDays,
   Check,
   Coins,
   Download,
@@ -47,6 +48,7 @@ import {
   buttonVariants,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   EmptyState,
@@ -125,6 +127,10 @@ type AdminStatsResponse = {
     openSlots: number;
     totalAppointments: number;
     completedAppointments: number;
+    bookedAppointments?: number;
+    cancelledAppointments?: number;
+    disputedAppointments?: number;
+    uniquePatients?: number;
     feeWei: string | null;
     settledWei: string;
   }[];
@@ -135,6 +141,7 @@ type AdminReportsData = {
   users: AdminUserGroup[];
   audit: AdminAuditEvent[];
   disputes: Appointment[];
+  appointments: Appointment[];
   stats: AdminStatsResponse | null;
 };
 
@@ -180,11 +187,12 @@ function AdminWorkspace() {
   const loadReports = useCallback(async () => {
     setLoading(true);
     try {
-      const [doctors, users, audit, disputes, stats] = await Promise.all([
+      const [doctors, users, audit, disputes, appointments, stats] = await Promise.all([
         requestJson<AdminDoctor[]>("/admin/doctors"),
         requestJson<AdminUserGroup[]>("/admin/users"),
         requestJson<AdminAuditEvent[]>("/admin/audit"),
         requestJson<Appointment[]>("/admin/appointments/disputes"),
+        requestJson<Appointment[]>("/admin/appointments").catch(() => []),
         isDemo
           ? Promise.resolve(null)
           : requestJson<AdminStatsResponse>("/admin/stats").catch(() => null),
@@ -208,7 +216,7 @@ function AdminWorkspace() {
             return next;
           });
         }
-        return { doctors, users, audit, disputes, stats };
+        return { doctors, users, audit, disputes, appointments, stats };
       });
     } catch (err) {
       toast.error(handleApiError(err));
@@ -224,12 +232,13 @@ function AdminWorkspace() {
       requestJson<AdminUserGroup[]>("/admin/users"),
       requestJson<AdminAuditEvent[]>("/admin/audit"),
       requestJson<Appointment[]>("/admin/appointments/disputes"),
+      requestJson<Appointment[]>("/admin/appointments").catch(() => []),
       isDemo
         ? Promise.resolve(null)
         : requestJson<AdminStatsResponse>("/admin/stats").catch(() => null),
     ])
-      .then(([doctors, users, audit, disputes, stats]) => {
-        if (!cancelled) setReports({ doctors, users, audit, disputes, stats });
+      .then(([doctors, users, audit, disputes, appointments, stats]) => {
+        if (!cancelled) setReports({ doctors, users, audit, disputes, appointments, stats });
       })
       .catch((err) => {
         if (!cancelled) toast.error(handleApiError(err));
@@ -337,6 +346,7 @@ function AdminWorkspace() {
 
   const scheduleSummary = useMemo(() => {
     const doctors = reports?.doctors ?? [];
+    const allAppts = reports?.appointments ?? [];
     const liveDoctorMetrics = !isDemo ? reports?.stats?.doctorMetrics ?? [] : [];
     const rows = doctors.map((doc) => {
       const demoStat = isDemo
@@ -345,6 +355,11 @@ function AdminWorkspace() {
       const liveStat = !isDemo
         ? liveDoctorMetrics.find((s) => s.wallet.toLowerCase() === doc.wallet.toLowerCase())
         : undefined;
+      const docAppts = allAppts.filter((a) => a.doctor.toLowerCase() === doc.wallet.toLowerCase());
+      const docBooked = docAppts.filter((a) => a.status === "BOOKED").length;
+      const docCompleted = docAppts.filter((a) => a.status === "COMPLETED" || a.status === "CLAIMED").length;
+      const docCancelled = docAppts.filter((a) => a.status === "CANCELLED").length;
+      const docDisputed = docAppts.filter((a) => a.status === "DISPUTED").length;
       const meta = isDemo ? findDoctorMeta(doc.wallet) : undefined;
       const openSlots =
         doc.status !== "ACTIVE"
@@ -360,6 +375,15 @@ function AdminWorkspace() {
             : openSlots > 0
               ? "Available"
               : "In Session";
+      const completedVisits = isDemo
+        ? (demoStat?.completedVisits ?? 0) + docCompleted
+        : (liveStat?.completedAppointments ?? docCompleted);
+      const bookedVisits = isDemo ? docBooked : (liveStat?.bookedAppointments ?? docBooked);
+      const cancelledVisits = isDemo ? docCancelled : (liveStat?.cancelledAppointments ?? docCancelled);
+      const disputedVisits = isDemo ? docDisputed : (liveStat?.disputedAppointments ?? docDisputed);
+      const totalAppointments = isDemo
+        ? completedVisits + bookedVisits + cancelledVisits + disputedVisits
+        : (liveStat?.totalAppointments ?? docAppts.length);
       return {
         ...doc,
         specialty: meta?.specialty ?? doc.registrationNumber ?? "Clinician",
@@ -374,12 +398,14 @@ function AdminWorkspace() {
                 : "Fee unset"
             : "Awaiting Verification",
         openSlots,
-        completedVisits: isDemo
-          ? (demoStat?.completedVisits ?? 0)
-          : (liveStat?.completedAppointments ?? 0),
+        totalAppointments,
+        bookedVisits,
+        completedVisits,
+        cancelledVisits,
+        disputedVisits,
         activePatients: isDemo
           ? (demoStat?.activePatients ?? 0)
-          : (liveStat?.totalAppointments ?? 0),
+          : (liveStat?.uniquePatients ?? liveStat?.totalAppointments ?? 0),
         feeEth: isDemo
           ? (demoStat?.feeEth ?? 0.005)
           : liveStat?.feeWei
@@ -579,6 +605,13 @@ function AdminWorkspace() {
               label="Refresh"
               onRefresh={loadReports}
             />
+            <Link
+              href="/appointments?view=calendar"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              Appointment Calendar
+            </Link>
             <Link
               href="/status"
               className={buttonVariants({ variant: "outline" })}
@@ -1110,30 +1143,71 @@ function AdminWorkspace() {
         </Card>
       </div>
 
-      {/* Row 4 — Doctor-Wise Performance & Appointments Breakdown */}
+      {/* Row 4 — Per-Doctor Appointment Insights & Performance */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Stethoscope className="h-4 w-4 text-primary" />
-            <CardTitle>Doctor-Wise Statistics</CardTitle>
+            <div>
+              <CardTitle>Doctor-Wise Appointment Insights</CardTitle>
+              <CardDescription>
+                Per-clinician appointment volume, completion breakdown, and escrow earnings
+              </CardDescription>
+            </div>
           </div>
-          <span className="text-xs text-muted-foreground">
-            {scheduleSummary.rows.length} clinicians
-          </span>
+          <Link href="/appointments?view=calendar">
+            <Button size="sm" variant="outline">
+              <CalendarDays className="h-3.5 w-3.5" />
+              Open Full Calendar
+            </Button>
+          </Link>
         </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
+        <CardContent className="space-y-5">
+          {scheduleSummary.rows.some((d) => d.totalAppointments > 0) && (
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={scheduleSummary.rows
+                    .filter((d) => d.status === "ACTIVE" || d.totalAppointments > 0)
+                    .map((d) => ({
+                      doctor: d.name.replace(/^Dr\.\s+/i, ""),
+                      completed: d.completedVisits,
+                      booked: d.bookedVisits,
+                      cancelled: d.cancelledVisits + d.disputedVisits,
+                    }))}
+                  barSize={26}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="doctor" tick={axisTick} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={axisTick} axisLine={false} tickLine={false} />
+                  <Tooltip {...tooltipProps} />
+                  <Bar dataKey="completed" name="Completed" stackId="doc" fill="#00D3C7" />
+                  <Bar dataKey="booked" name="Booked" stackId="doc" fill="#2F80ED" />
+                  <Bar
+                    dataKey="cancelled"
+                    name="Cancelled / Disputed"
+                    stackId="doc"
+                    fill="#EF1E1E"
+                    radius={[4, 4, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          <div className="-mx-6 overflow-x-auto border-t border-border">
             <table className="data-table w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-border">
                   <th className="px-4 py-3">Doctor</th>
                   <th className="px-4 py-3">Department</th>
-                  <th className="px-4 py-3 text-right">Patients</th>
-                  <th className="px-4 py-3 text-right">Completed Visits</th>
+                  <th className="px-4 py-3 text-right">Total Appts</th>
+                  <th className="px-4 py-3 text-right">Booked</th>
+                  <th className="px-4 py-3 text-right">Completed</th>
                   <th className="px-4 py-3 text-right">Open Slots</th>
                   <th className="px-4 py-3 text-right">Fee</th>
                   <th className="px-4 py-3 text-right">Escrow Income</th>
-                  <th className="px-4 py-3 text-right">Status</th>
+                  <th className="px-4 py-3 text-right">Schedule</th>
                 </tr>
               </thead>
               <tbody>
@@ -1149,10 +1223,13 @@ function AdminWorkspace() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">{doc.department}</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
-                      {doc.activePatients}
+                    <td className="px-4 py-3 text-right font-mono text-xs font-bold text-foreground tabular-nums">
+                      {doc.totalAppointments}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
+                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#2F80ED] tabular-nums">
+                      {doc.bookedVisits}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#27AE60] tabular-nums">
                       {doc.completedVisits}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
@@ -1165,17 +1242,14 @@ function AdminWorkspace() {
                       {doc.incomeEth.toFixed(3)} ETH
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Badge
-                        variant={
-                          doc.status === "ACTIVE"
-                            ? "success"
-                            : doc.status === "PENDING"
-                              ? "warning"
-                              : "destructive"
-                        }
+                      <Link
+                        href={`/appointments?doctor=${encodeURIComponent(doc.wallet)}&view=calendar`}
                       >
-                        {doc.status}
-                      </Badge>
+                        <Button size="sm" variant="outline">
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          Calendar
+                        </Button>
+                      </Link>
                     </td>
                   </tr>
                 ))}
