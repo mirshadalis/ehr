@@ -10,6 +10,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
 import { LogsModule } from './modules/logs/logs.module.js';
 import { RecordsModule } from './modules/records/records.module.js';
+import { VitalsModule } from './modules/vitals/vitals.module.js';
 
 @Controller()
 class AppController {
@@ -19,7 +20,7 @@ class AppController {
   }
 }
 
-@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule, HealthModule, AdminModule, LogsModule], controllers: [AppController] })
+@Module({ imports: [AuthModule, ProfileModule, RecordsModule, AppointmentsModule, HealthModule, AdminModule, LogsModule, VitalsModule], controllers: [AppController] })
 class AppModule {}
 
 export async function createApp() {

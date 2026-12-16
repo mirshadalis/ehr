@@ -112,3 +112,23 @@ model RecordAccessLog {
   @@index([ownerWallet, id], map: "record_access_log_owner_order_idx")
   @@map("record_access_log")
 }
+
+model PatientVital {
+  id            String   @id @default(uuid()) @db.Uuid
+  patientWallet String   @map("patient_wallet") @db.VarChar(42)
+  authorWallet  String   @map("author_wallet") @db.VarChar(42)
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  systolic      Int?
+  diastolic     Int?
+  heartRate     Int?     @map("heart_rate")
+  spo2          Int?
+  temperatureC  Float?   @map("temperature_c")
+  weightKg      Float?   @map("weight_kg")
+  heightCm      Float?   @map("height_cm")
+  glucoseMgDl   Int?     @map("glucose_mg_dl")
+  notes         String?  @db.VarChar(280)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([patientWallet, recordedAt], map: "patient_vitals_owner_order_idx")
+  @@map("patient_vitals")
+}
