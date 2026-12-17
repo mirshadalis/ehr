@@ -67,11 +67,11 @@ import { axisTick, tooltipProps } from "@/lib/chart-theme";
 import { appointmentKey, isLegacyEscrow } from "@/lib/ehr/appointment-wallet";
 import type { Appointment } from "@/lib/ehr/appointment-wallet";
 import {
-  ADMIN_APPOINTMENT_TREND,
   ADMIN_DOCTOR_STATS,
   ADMIN_INCOME_BY_TREATMENT,
   ADMIN_TOP_DEPARTMENTS,
   findDoctorMeta,
+  getAdminAppointmentTrend,
 } from "@/lib/ehr/clinical-types";
 import { shortAddress } from "@/lib/ehr/wallet-encryption";
 import { cn } from "@/lib/utils";
@@ -266,8 +266,9 @@ function AdminWorkspace() {
     const openDisputes = reports?.disputes.length ?? 0;
     const auditEvents = reports?.audit.length ?? 0;
 
+    const demoTrend = isDemo ? getAdminAppointmentTrend() : [];
     const appointmentTrend = isDemo
-      ? ADMIN_APPOINTMENT_TREND
+      ? demoTrend
       : (liveStats?.dailyAppointments ?? []).map((d) => ({
           day: d.day,
           completed: d.completed,
@@ -277,13 +278,13 @@ function AdminWorkspace() {
         }));
 
     const totalCompleted = isDemo
-      ? ADMIN_APPOINTMENT_TREND.reduce((s, d) => s + d.completed, 0)
+      ? demoTrend.reduce((s, d) => s + d.completed, 0)
       : (liveStats?.totals.appointmentsCompleted ?? 0);
     const totalBooked = isDemo
-      ? ADMIN_APPOINTMENT_TREND.reduce((s, d) => s + d.booked, 0)
+      ? demoTrend.reduce((s, d) => s + d.booked, 0)
       : (liveStats?.totals.appointmentsBooked ?? 0);
     const totalCancelled = isDemo
-      ? ADMIN_APPOINTMENT_TREND.reduce((s, d) => s + d.cancelled, 0)
+      ? demoTrend.reduce((s, d) => s + d.cancelled, 0)
       : (liveStats?.totals.appointmentsCancelled ?? 0);
     const totalAppointments = isDemo
       ? totalCompleted + totalBooked + totalCancelled
