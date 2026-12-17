@@ -42,9 +42,19 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   error?: string;
   hint?: string;
   icon?: React.ReactNode;
+  rightSlot?: React.ReactNode;
 }
 
-export function Input({ className, label, error, hint, id, icon, ...props }: InputProps) {
+export function Input({
+  className,
+  label,
+  error,
+  hint,
+  id,
+  icon,
+  rightSlot,
+  ...props
+}: InputProps) {
   const inputId = fieldId(id, label);
 
   return (
@@ -62,11 +72,17 @@ export function Input({ className, label, error, hint, id, icon, ...props }: Inp
             fieldClass,
             "flex h-9 px-3 py-1",
             icon && "pl-9",
+            rightSlot && "pr-9",
             error && "border-destructive focus-visible:ring-destructive/30",
             className,
           )}
           {...props}
         />
+        {rightSlot && (
+          <span className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center">
+            {rightSlot}
+          </span>
+        )}
       </div>
     </Field>
   );

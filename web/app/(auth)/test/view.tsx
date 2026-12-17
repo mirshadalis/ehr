@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Copy, HeartPulse, ShieldCheck, Stethoscope } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, Eye, EyeOff, HeartPulse, ShieldCheck, Stethoscope } from "lucide-react";
 import {
   AuthTransitionOverlay,
   type AuthTransitionState,
@@ -44,6 +43,7 @@ export function DemoSignInView() {
   const { signInDemo } = useEhr();
   const [email, setEmail] = useState("patient@demo.ehr");
   const [password, setPassword] = useState("patient123");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [transition, setTransition] = useState<AuthTransitionState | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -94,11 +94,10 @@ export function DemoSignInView() {
     }
   }
 
-  function handleFill(cred: DemoCredential) {
+  function handleSelectAccount(cred: DemoCredential) {
     setEmail(cred.email);
     setPassword(cred.password);
     setError(null);
-    toast.success(`Filled ${cred.name} credentials`);
   }
 
   function handleQuickOpen(cred: DemoCredential) {
@@ -138,7 +137,8 @@ export function DemoSignInView() {
             return (
               <div
                 key={cred.role}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-[6px] border p-3.5 text-xs backdrop-blur-xs transition-all ${
+                onClick={() => handleSelectAccount(cred)}
+                className={`flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-[6px] border p-3.5 text-xs backdrop-blur-xs transition-all ${
                   selected
                     ? "border-white/50 bg-white/15"
                     : "border-white/20 bg-white/10 hover:bg-white/15"
@@ -162,26 +162,18 @@ export function DemoSignInView() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleFill(cred)}
-                    title="Fill credentials into form"
-                    className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-white/30 bg-white/10 px-2 text-[11px] font-semibold text-white transition-colors hover:bg-white/20"
-                  >
-                    <Copy className="h-3 w-3" />
-                    Fill
-                  </button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 bg-white px-2.5 text-[11px] text-[#2E37A4] hover:bg-white/90"
-                    onClick={() => handleQuickOpen(cred)}
-                  >
-                    Sign In
-                    <ArrowRight className="h-3 w-3" />
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 shrink-0 bg-white px-2.5 text-[11px] text-[#2E37A4] hover:bg-white/90"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleQuickOpen(cred);
+                  }}
+                >
+                  Sign In
+                  <ArrowRight className="h-3 w-3" />
+                </Button>
               </div>
             );
           })}
@@ -198,7 +190,7 @@ export function DemoSignInView() {
               <Badge variant="default">Test Mode</Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Enter a test account or use Fill / Sign In from the left.
+              Click a test account on the left to fill, or sign in directly.
             </p>
           </div>
 
@@ -221,10 +213,21 @@ export function DemoSignInView() {
             />
             <Input
               label="Password"
-              type="password"
+              type={showPassword ? "text" : "password"}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              rightSlot={
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              }
             />
             <Button type="submit" size="lg" className="w-full">
               Sign In
