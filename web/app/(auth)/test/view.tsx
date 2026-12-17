@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, HeartPulse, ShieldCheck, Stethoscope } from "lucide-react";
+import { ArrowRight, HeartPulse, ShieldCheck, Stethoscope } from "lucide-react";
 import {
   AuthTransitionOverlay,
   type AuthTransitionState,
 } from "@/components/ehr/auth-transition";
 import { AuthBrand } from "@/components/layout/auth-brand";
 import { useEhr } from "@/components/providers/ehr-provider";
-import { Badge, Button, Input, MotionFade } from "@/components/ui";
+import { Badge, Button, Input, MotionFade, PasswordInput } from "@/components/ui";
 import { DEMO_CREDENTIALS } from "@/lib/ehr/demo-store";
 import type { DemoCredential } from "@/lib/ehr/demo-store";
 import { homeFor } from "@/lib/ehr/route-access";
@@ -43,7 +43,6 @@ export function DemoSignInView() {
   const { signInDemo } = useEhr();
   const [email, setEmail] = useState("patient@demo.ehr");
   const [password, setPassword] = useState("patient123");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [transition, setTransition] = useState<AuthTransitionState | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -211,23 +210,11 @@ export function DemoSignInView() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <Input
+            <PasswordInput
               label="Password"
-              type={showPassword ? "text" : "password"}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              rightSlot={
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              }
             />
             <Button type="submit" size="lg" className="w-full">
               Sign In

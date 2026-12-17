@@ -14,6 +14,7 @@ export {
 export { EmptyState } from "./empty-state";
 export { EntitySelect, type EntityOption } from "./entity-select";
 export { Field, Input } from "./input";
+export { PasswordInput, type PasswordInputProps } from "./password-input";
 export {
   BackToTopButton,
   CursorAura,
