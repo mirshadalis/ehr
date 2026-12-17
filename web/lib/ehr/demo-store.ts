@@ -96,6 +96,95 @@ function mockHex(bytes = 32): Hex {
   return `0x${hex.slice(0, bytes * 2)}` as Hex;
 }
 
+function isoDaysAgo(daysAgo: number, hour = 10, minute = 0): string {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysAgo, hour, minute, 0, 0),
+  ).toISOString();
+}
+
+function dateOnlyDaysAgo(daysAgo: number): string {
+  return isoDaysAgo(daysAgo, 12, 0).slice(0, 10);
+}
+
+/**
+ * Computes a clean 30-minute boundary Unix timestamp (seconds string) relative
+ * to the visitor's local calendar day at realistic daytime clinic hours.
+ * When `ensureFuture` is true, bumps by 1 day if that slot has already passed today.
+ */
+function clinicSlotStart(
+  daysOffset: number,
+  hour: number,
+  minute: 0 | 30 = 0,
+  ensureFuture = false,
+): string {
+  const now = new Date();
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + daysOffset,
+    hour,
+    minute,
+    0,
+    0,
+  );
+  if (ensureFuture && target.getTime() <= now.getTime() + 30 * 60 * 1000) {
+    target.setDate(target.getDate() + 1);
+  }
+  return String(Math.floor(target.getTime() / 1000));
+}
+
+function slotIdFor(slotStartSec: string, salt: number): Hex {
+  return toHex(BigInt(slotStartSec) + BigInt(salt), { size: 32 });
+}
+
+function buildDemoSlot(
+  daysOffset: number,
+  hour: number,
+  minute: 0 | 30,
+  feeEth: string,
+  salt: number,
+): Slot {
+  const slotStart = clinicSlotStart(daysOffset, hour, minute, true);
+  return {
+    slotId: slotIdFor(slotStart, salt),
+    slotStart,
+    amountWei: parseEther(feeEth).toString(),
+  };
+}
+
+function buildDemoAppointment(input: {
+  escrow: Address;
+  id: string;
+  daysOffset: number;
+  hour: number;
+  minute?: 0 | 30;
+  ensureFuture?: boolean;
+  salt: number;
+  feeEth: string;
+  patient: Address;
+  doctor: Address;
+  status: string;
+}): Appointment {
+  const slotStart = clinicSlotStart(
+    input.daysOffset,
+    input.hour,
+    input.minute ?? 0,
+    input.ensureFuture ?? false,
+  );
+  return {
+    escrow: input.escrow,
+    id: input.id,
+    slotId: slotIdFor(slotStart, input.salt),
+    slotStart,
+    amountWei: parseEther(input.feeEth).toString(),
+    patient: input.patient,
+    doctor: input.doctor,
+    status: input.status,
+    transactionHash: mockHex(32),
+  };
+}
+
 export class DemoSandboxStore {
   keyPublished = true;
 
@@ -141,13 +230,13 @@ export class DemoSandboxStore {
     {
       id: "9a81b2c3-1111-4000-8000-000000000001",
       category: "lab-report",
-      createdAt: "2026-12-08T09:15:00.000Z",
+      createdAt: isoDaysAgo(8, 9, 15),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       author: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       transactionHash: mockHex(32),
-      text: "Complete Blood Count & Metabolic Panel\nPatient: Alex Rivera (MRN-40219)\nDate: 2026-12-08\n\nHemoglobin: 14.2 g/dL (Ref: 13.5–17.5)\nWBC: 6.1 x10^9/L (Ref: 4.5–11.0)\nPlatelets: 242 x10^9/L (Ref: 150–400)\nFasting Glucose: 91 mg/dL (Ref: 70–99)\nHbA1c: 5.3% (Normal)\nLDL Cholesterol: 96 mg/dL",
+      text: `Complete Blood Count & Metabolic Panel\nPatient: Alex Rivera (MRN-40219)\nDate: ${dateOnlyDaysAgo(8)}\n\nHemoglobin: 14.2 g/dL (Ref: 13.5–17.5)\nWBC: 6.1 x10^9/L (Ref: 4.5–11.0)\nPlatelets: 242 x10^9/L (Ref: 150–400)\nFasting Glucose: 91 mg/dL (Ref: 70–99)\nHbA1c: 5.3% (Normal)\nLDL Cholesterol: 96 mg/dL`,
       mimeType: "text/plain",
       fileName: "cbc-metabolic-panel.txt",
       sharedWith: ["0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
@@ -155,7 +244,7 @@ export class DemoSandboxStore {
     {
       id: "4f72e1a9-2222-4000-8000-000000000002",
       category: "prescription",
-      createdAt: "2026-12-10T14:30:00.000Z",
+      createdAt: isoDaysAgo(6, 14, 30),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
@@ -169,7 +258,7 @@ export class DemoSandboxStore {
     {
       id: "6c19d4e2-3333-4000-8000-000000000003",
       category: "imaging",
-      createdAt: "2026-12-11T11:05:00.000Z",
+      createdAt: isoDaysAgo(5, 11, 5),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
@@ -183,7 +272,7 @@ export class DemoSandboxStore {
     {
       id: "2b55a8f1-4444-4000-8000-000000000004",
       category: "clinical-note",
-      createdAt: "2026-12-13T16:45:00.000Z",
+      createdAt: isoDaysAgo(3, 16, 45),
       ciphertextHash: mockHex(32),
       confirmed: false,
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
@@ -197,7 +286,7 @@ export class DemoSandboxStore {
     {
       id: "3e66b9a0-4545-4000-8000-000000000009",
       category: "sample-vitals",
-      createdAt: "2026-12-14T07:30:00.000Z",
+      createdAt: isoDaysAgo(2, 7, 30),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
@@ -211,7 +300,7 @@ export class DemoSandboxStore {
     {
       id: "7d30c8e1-5555-4000-8000-000000000005",
       category: "lab-report",
-      createdAt: "2026-12-12T10:10:00.000Z",
+      createdAt: isoDaysAgo(4, 10, 10),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
@@ -223,7 +312,7 @@ export class DemoSandboxStore {
     {
       id: "8e41d9f2-6666-4000-8000-000000000006",
       category: "prescription",
-      createdAt: "2026-12-12T10:35:00.000Z",
+      createdAt: isoDaysAgo(4, 10, 35),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
@@ -235,7 +324,7 @@ export class DemoSandboxStore {
     {
       id: "9f52e0a3-7777-4000-8000-000000000007",
       category: "lab-report",
-      createdAt: "2026-12-14T08:40:00.000Z",
+      createdAt: isoDaysAgo(2, 8, 40),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
@@ -247,7 +336,7 @@ export class DemoSandboxStore {
     {
       id: "af63f1b4-8888-4000-8000-000000000008",
       category: "clinical-note",
-      createdAt: "2026-12-14T09:15:00.000Z",
+      createdAt: isoDaysAgo(2, 9, 15),
       ciphertextHash: mockHex(32),
       confirmed: true,
       patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
@@ -282,7 +371,7 @@ export class DemoSandboxStore {
       recordId: "9a81b2c3-1111-4000-8000-000000000001",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       doctorName: "Dr. Elena Vasquez",
-      viewedAt: "2026-12-09T10:12:00.000Z",
+      viewedAt: isoDaysAgo(7, 10, 12),
     },
   ];
 
@@ -290,172 +379,168 @@ export class DemoSandboxStore {
     [
       "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC".toLowerCase(),
       [
-        {
-          slotId: toHex(BigInt(1797501600), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2),
-          amountWei: parseEther("0.005").toString(),
-        },
-        {
-          slotId: toHex(BigInt(1797503400), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 1800),
-          amountWei: parseEther("0.005").toString(),
-        },
+        buildDemoSlot(1, 9, 0, "0.005", 101),
+        buildDemoSlot(1, 9, 30, "0.005", 102),
+        buildDemoSlot(2, 14, 30, "0.005", 103),
+        buildDemoSlot(3, 10, 0, "0.005", 104),
       ],
     ],
     [
       "0x90F79bf6EB2c4f870365E785982E1f101E93b906".toLowerCase(),
       [
-        {
-          slotId: toHex(BigInt(1797588000), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3),
-          amountWei: parseEther("0.008").toString(),
-        },
-        {
-          slotId: toHex(BigInt(1797589800), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3 + 1800),
-          amountWei: parseEther("0.008").toString(),
-        },
+        buildDemoSlot(1, 11, 0, "0.008", 105),
+        buildDemoSlot(2, 15, 0, "0.008", 106),
+        buildDemoSlot(3, 15, 30, "0.008", 107),
       ],
     ],
     [
       "0x70997970C51812dc3A010C7d01b50e0d17dc79C8".toLowerCase(),
       [
-        {
-          slotId: toHex(BigInt(1797674401), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 7200),
-          amountWei: parseEther("0.006").toString(),
-        },
-        {
-          slotId: toHex(BigInt(1797676201), { size: 32 }),
-          slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 4 + 3600),
-          amountWei: parseEther("0.006").toString(),
-        },
+        buildDemoSlot(2, 9, 30, "0.006", 108),
+        buildDemoSlot(3, 13, 30, "0.006", 109),
+        buildDemoSlot(4, 11, 0, "0.006", 110),
       ],
     ],
   ]);
 
   appointments: Appointment[] = [
-    {
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "19",
-      slotId: toHex(BigInt(1797674405), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) + 3600 * 5),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: 0,
+      hour: 16,
+      minute: 0,
+      ensureFuture: true,
+      salt: 201,
+      feeEth: "0.005",
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "BOOKED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "18",
-      slotId: toHex(BigInt(1797674404), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 1 + 3600 * 2),
-      amountWei: parseEther("0.006").toString(),
+      daysOffset: 1,
+      hour: 10,
+      minute: 30,
+      ensureFuture: true,
+      salt: 202,
+      feeEth: "0.006",
       patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
       doctor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       status: "BOOKED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "17",
-      slotId: toHex(BigInt(1797674403), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 2 + 3600 * 3),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: 2,
+      hour: 11,
+      minute: 0,
+      ensureFuture: true,
+      salt: 203,
+      feeEth: "0.005",
       patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "BOOKED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "16",
-      slotId: toHex(BigInt(1797674402), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 3 + 3600 * 4),
-      amountWei: parseEther("0.008").toString(),
+      daysOffset: 3,
+      hour: 14,
+      minute: 0,
+      ensureFuture: true,
+      salt: 204,
+      feeEth: "0.008",
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
       doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       status: "BOOKED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "14",
-      slotId: toHex(BigInt(1797674400), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) + 86400 * 4),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: 4,
+      hour: 10,
+      minute: 0,
+      ensureFuture: true,
+      salt: 205,
+      feeEth: "0.005",
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "BOOKED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "12",
-      slotId: toHex(BigInt(1797200000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 1),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: -1,
+      hour: 10,
+      minute: 0,
+      salt: 206,
+      feeEth: "0.005",
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "COMPLETED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "11",
-      slotId: toHex(BigInt(1797100000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 2),
-      amountWei: parseEther("0.008").toString(),
+      daysOffset: -2,
+      hour: 14,
+      minute: 30,
+      salt: 207,
+      feeEth: "0.008",
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       status: "DISPUTED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "9",
-      slotId: toHex(BigInt(1796900000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 5),
-      amountWei: parseEther("0.006").toString(),
+      daysOffset: -5,
+      hour: 11,
+      minute: 30,
+      salt: 208,
+      feeEth: "0.006",
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
       status: "COMPLETED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "8",
-      slotId: toHex(BigInt(1796700000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 7),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: -7,
+      hour: 15,
+      minute: 0,
+      salt: 209,
+      feeEth: "0.005",
       patient: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "CANCELLED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: LEGACY_ESCROW,
       id: "7",
-      slotId: toHex(BigInt(1796500000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 9),
-      amountWei: parseEther("0.005").toString(),
+      daysOffset: -9,
+      hour: 9,
+      minute: 30,
+      salt: 210,
+      feeEth: "0.005",
       patient: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
       doctor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
       status: "COMPLETED",
-      transactionHash: mockHex(32),
-    },
-    {
+    }),
+    buildDemoAppointment({
       escrow: ACTIVE_ESCROW,
       id: "5",
-      slotId: toHex(BigInt(1795800000), { size: 32 }),
-      slotStart: String(Math.floor(Date.now() / 1000) - 86400 * 18),
-      amountWei: parseEther("0.008").toString(),
+      daysOffset: -16,
+      hour: 13,
+      minute: 0,
+      salt: 211,
+      feeEth: "0.008",
       patient: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
       doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       status: "CLAIMED",
-      transactionHash: mockHex(32),
-    },
+    }),
   ];
 
   audit: { action: string; doctor: Address; transactionHash: string }[] = [
@@ -516,7 +601,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 1,
-      createdAt: "2026-12-01T08:00:00.000Z",
+      createdAt: isoDaysAgo(16, 8, 0),
     },
     {
       wallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
@@ -527,7 +612,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 1,
-      createdAt: "2026-12-02T09:30:00.000Z",
+      createdAt: isoDaysAgo(15, 9, 30),
     },
     {
       wallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
@@ -538,7 +623,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 1,
-      createdAt: "2026-12-03T10:15:00.000Z",
+      createdAt: isoDaysAgo(14, 10, 15),
     },
     {
       wallet: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -549,7 +634,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 0,
-      createdAt: "2026-12-04T11:00:00.000Z",
+      createdAt: isoDaysAgo(13, 11, 0),
     },
     {
       wallet: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
@@ -560,7 +645,7 @@ export class DemoSandboxStore {
       status: "PENDING",
       revokedPermissions: [],
       activeSessions: 0,
-      createdAt: "2026-12-10T14:00:00.000Z",
+      createdAt: isoDaysAgo(6, 14, 0),
     },
     {
       wallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
@@ -571,7 +656,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 1,
-      createdAt: "2026-12-05T12:00:00.000Z",
+      createdAt: isoDaysAgo(12, 12, 0),
     },
     {
       wallet: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
@@ -582,7 +667,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 0,
-      createdAt: "2026-12-06T13:20:00.000Z",
+      createdAt: isoDaysAgo(11, 13, 20),
     },
     {
       wallet: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
@@ -593,7 +678,7 @@ export class DemoSandboxStore {
       status: "ACTIVE",
       revokedPermissions: [],
       activeSessions: 0,
-      createdAt: "2026-12-07T16:45:00.000Z",
+      createdAt: isoDaysAgo(10, 16, 45),
     },
   ];
 
@@ -688,7 +773,7 @@ export class DemoSandboxStore {
   activityLogs: ActivityLogEntry[] = [
     {
       id: "log-1014",
-      timestamp: "2026-12-16T15:10:00.000Z",
+      timestamp: isoDaysAgo(1, 15, 10),
       roleScope: "ADMIN",
       category: "governance",
       severity: "warning",
@@ -707,7 +792,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1013",
-      timestamp: "2026-12-15T18:20:00.000Z",
+      timestamp: isoDaysAgo(2, 16, 20),
       roleScope: "PATIENT",
       category: "appointments",
       severity: "critical",
@@ -726,7 +811,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1012",
-      timestamp: "2026-12-14T16:40:00.000Z",
+      timestamp: isoDaysAgo(2, 14, 40),
       roleScope: "PATIENT",
       category: "appointments",
       severity: "success",
@@ -745,7 +830,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1011",
-      timestamp: "2026-12-14T09:15:00.000Z",
+      timestamp: isoDaysAgo(2, 9, 15),
       roleScope: "DOCTOR",
       category: "records",
       severity: "success",
@@ -764,7 +849,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1010",
-      timestamp: "2026-12-14T07:30:00.000Z",
+      timestamp: isoDaysAgo(2, 7, 30),
       roleScope: "PATIENT",
       category: "records",
       severity: "success",
@@ -781,7 +866,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1009",
-      timestamp: "2026-12-13T16:45:00.000Z",
+      timestamp: isoDaysAgo(3, 16, 45),
       roleScope: "PATIENT",
       category: "records",
       severity: "warning",
@@ -797,7 +882,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1008",
-      timestamp: "2026-12-12T10:35:00.000Z",
+      timestamp: isoDaysAgo(4, 10, 35),
       roleScope: "DOCTOR",
       category: "records",
       severity: "success",
@@ -816,7 +901,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1007",
-      timestamp: "2026-12-11T14:00:00.000Z",
+      timestamp: isoDaysAgo(5, 14, 0),
       roleScope: "DOCTOR",
       category: "appointments",
       severity: "info",
@@ -832,7 +917,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1006",
-      timestamp: "2026-12-10T14:30:00.000Z",
+      timestamp: isoDaysAgo(6, 14, 30),
       roleScope: "DOCTOR",
       category: "records",
       severity: "success",
@@ -851,7 +936,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1005",
-      timestamp: "2026-12-09T10:12:00.000Z",
+      timestamp: isoDaysAgo(7, 10, 12),
       roleScope: "DOCTOR",
       category: "access",
       severity: "info",
@@ -869,7 +954,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1004",
-      timestamp: "2026-12-08T11:00:00.000Z",
+      timestamp: isoDaysAgo(8, 11, 0),
       roleScope: "PATIENT",
       category: "access",
       severity: "success",
@@ -887,7 +972,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1003",
-      timestamp: "2026-12-07T09:40:00.000Z",
+      timestamp: isoDaysAgo(9, 10, 15),
       roleScope: "PATIENT",
       category: "appointments",
       severity: "success",
@@ -906,7 +991,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1002",
-      timestamp: "2026-12-05T15:20:00.000Z",
+      timestamp: isoDaysAgo(11, 15, 20),
       roleScope: "ADMIN",
       category: "governance",
       severity: "success",
@@ -924,7 +1009,7 @@ export class DemoSandboxStore {
     },
     {
       id: "log-1001",
-      timestamp: "2026-12-04T11:05:00.000Z",
+      timestamp: isoDaysAgo(12, 11, 5),
       roleScope: "ADMIN",
       category: "governance",
       severity: "success",

@@ -263,7 +263,7 @@ export function AppointmentCalendar({
     return map;
   }, [filteredItems]);
 
-  const todayKey = localDateKey(new Date());
+  const todayKey = localDateKey(new Date(nowSec * 1000));
 
   // Build 42-day Month Grid
   const monthDays = useMemo(() => {
