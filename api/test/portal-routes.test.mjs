@@ -26,9 +26,14 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
   ]);
 
   const users = new Map([
-    [patientWallet, { wallet: patientWallet, role: 'PATIENT', status: 'ACTIVE', name: 'Secret Patient Name' }],
-    [doctorWallet, { wallet: doctorWallet, role: 'DOCTOR', status: 'ACTIVE', name: 'Dr. Elena Vasquez' }],
-    [adminWallet, { wallet: adminWallet, role: 'ADMIN', status: 'ACTIVE', name: 'Registry Admin' }],
+    [patientWallet, { wallet: patientWallet, role: 'PATIENT', roleSlug: null, status: 'ACTIVE', name: 'Secret Patient Name', registrationNumber: null, revokedPermissions: [], createdAt: '2026-12-01T00:00:00.000Z' }],
+    [doctorWallet, { wallet: doctorWallet, role: 'DOCTOR', roleSlug: null, status: 'ACTIVE', name: 'Dr. Elena Vasquez', registrationNumber: 'MED-2026-00412', revokedPermissions: [], createdAt: '2026-12-02T00:00:00.000Z' }],
+    [adminWallet, { wallet: adminWallet, role: 'ADMIN', roleSlug: null, status: 'ACTIVE', name: 'Registry Admin', registrationNumber: null, revokedPermissions: [], createdAt: '2026-12-03T00:00:00.000Z' }],
+  ]);
+  const platformRoles = new Map([
+    ['patient', { slug: 'patient', name: 'Patient', baseRole: 'PATIENT', description: 'Default patient', permissions: ['portal:access', 'appointments:book'], isSystem: true }],
+    ['doctor', { slug: 'doctor', name: 'Clinician (Doctor)', baseRole: 'DOCTOR', description: 'Default doctor', permissions: ['portal:access', 'appointments:manage_slots'], isSystem: true }],
+    ['admin', { slug: 'admin', name: 'Registry Administrator', baseRole: 'ADMIN', description: 'Default admin', permissions: ['portal:access', 'admin:manage_roles'], isSystem: true }],
   ]);
 
   let rpcFail = false;
@@ -73,7 +78,7 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
 
   db.query = async (sql, params = []) => {
     const text = String(sql);
-    if (text.includes('FROM "auth_sessions"')) {
+    if (text.includes('SELECT wallet FROM "auth_sessions"')) {
       const wallet = sessions.get(params[0]);
       return { rows: wallet ? [{ wallet }] : [], rowCount: wallet ? 1 : 0 };
     }
@@ -199,6 +204,109 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
       vitalsStore.splice(idx, 1);
       return { rows: [], rowCount: 1 };
     }
+    if (text.includes('FROM platform_roles r')) {
+      const rows = Array.from(platformRoles.values()).map((r) => ({ ...r, assignedCount: 1 }));
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('INSERT INTO platform_roles')) {
+      const [slug, name, baseRole, description, permissions] = params;
+      if (platformRoles.has(slug)) return { rows: [], rowCount: 0 };
+      const created = { slug, name, baseRole, description, permissions, isSystem: false };
+      platformRoles.set(slug, created);
+      return { rows: [created], rowCount: 1 };
+    }
+    if (text.includes('SELECT slug, is_system AS "isSystem" FROM platform_roles WHERE slug = $1')) {
+      const found = platformRoles.get(params[0]);
+      return { rows: found ? [{ slug: found.slug, isSystem: found.isSystem }] : [], rowCount: found ? 1 : 0 };
+    }
+    if (text.includes('SELECT slug, base_role AS "baseRole" FROM platform_roles WHERE slug = $1')) {
+      const found = platformRoles.get(params[0]);
+      return { rows: found ? [{ slug: found.slug, baseRole: found.baseRole }] : [], rowCount: found ? 1 : 0 };
+    }
+    if (text.includes('UPDATE platform_roles')) {
+      const [slug, name, hasDesc, desc, permissions] = params;
+      const found = platformRoles.get(slug);
+      if (!found) return { rows: [], rowCount: 0 };
+      if (name) found.name = name;
+      if (hasDesc) found.description = desc;
+      if (permissions) found.permissions = permissions;
+      return { rows: [found], rowCount: 1 };
+    }
+    if (text.includes('UPDATE users SET role_slug = NULL')) {
+      for (const u of users.values()) {
+        if (u.roleSlug === params[0]) u.roleSlug = null;
+      }
+      return { rows: [], rowCount: 0 };
+    }
+    if (text.includes('DELETE FROM platform_roles WHERE slug = $1')) {
+      const existed = platformRoles.delete(params[0]);
+      return { rows: [], rowCount: existed ? 1 : 0 };
+    }
+    if (text.includes('CASE WHEN u.role = \'PATIENT\' THEN NULL ELSE u.name END AS name')) {
+      const rows = Array.from(users.values()).map((u) => ({
+        wallet: u.wallet,
+        role: u.role,
+        roleSlug: u.roleSlug,
+        name: u.role === 'PATIENT' ? null : u.name,
+        registrationNumber: u.registrationNumber,
+        status: u.status,
+        revokedPermissions: u.revokedPermissions,
+        activeSessions: Array.from(sessions.values()).filter((w) => w === u.wallet).length,
+        createdAt: u.createdAt,
+      }));
+      return { rows, rowCount: rows.length };
+    }
+    if (text.includes('INSERT INTO users (id, wallet, role, role_slug')) {
+      const [wallet, role, roleSlug, name, reg, status] = params;
+      if (users.has(wallet)) return { rows: [], rowCount: 0 };
+      const created = {
+        wallet,
+        role,
+        roleSlug,
+        name,
+        registrationNumber: reg,
+        status,
+        revokedPermissions: [],
+        activeSessions: 0,
+        createdAt: new Date().toISOString(),
+      };
+      users.set(wallet, created);
+      return {
+        rows: [{ ...created, name: role === 'PATIENT' ? null : name }],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('SELECT wallet, role, role_slug AS "roleSlug", status')) {
+      const found = users.get(params[0]);
+      return { rows: found ? [found] : [], rowCount: found ? 1 : 0 };
+    }
+    if (text.includes("SELECT count(*)::int AS count FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'")) {
+      const count = Array.from(users.values()).filter((u) => u.role === 'ADMIN' && u.status === 'ACTIVE').length;
+      return { rows: [{ count }], rowCount: 1 };
+    }
+    if (text.includes('UPDATE users') && text.includes('revoked_permissions = $5::text[]')) {
+      const [wallet, role, roleSlug, status, revokedPermissions] = params;
+      const found = users.get(wallet);
+      if (!found) return { rows: [], rowCount: 0 };
+      found.role = role;
+      found.roleSlug = roleSlug;
+      found.status = status;
+      found.revokedPermissions = revokedPermissions;
+      return {
+        rows: [{ ...found, name: found.role === 'PATIENT' ? null : found.name }],
+        rowCount: 1,
+      };
+    }
+    if (text.includes('DELETE FROM "auth_sessions" WHERE wallet = $1')) {
+      let count = 0;
+      for (const [k, v] of sessions.entries()) {
+        if (v === params[0]) {
+          sessions.delete(k);
+          count += 1;
+        }
+      }
+      return { rows: [], rowCount: count };
+    }
     if (text.includes('AS "openSlots"')) {
       return { rows: [{ doctor: doctorWallet, openSlots: 4 }], rowCount: 1 };
     }
@@ -312,6 +420,10 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     assert.ok(spec.paths['/doctor/insights']?.get);
     assert.ok(spec.paths['/vitals']?.get);
     assert.ok(spec.paths['/vitals']?.post);
+    assert.ok(spec.paths['/admin/roles']?.get);
+    assert.ok(spec.paths['/admin/roles']?.post);
+    assert.ok(spec.paths['/admin/accounts']?.get);
+    assert.ok(spec.paths['/admin/accounts']?.post);
 
     // 2. GET /records includes author wallet and Cache-Control: no-store
     const recsRes = await fetch(`${baseUrl}/records`, {
@@ -535,6 +647,112 @@ test('portal telemetry, admin stats, system health, doctor profiles, and RBAC lo
     });
     assert.equal(delVitalRes.status, 200);
     assert.deepEqual(await delVitalRes.json(), { deleted: true });
+
+    // 11. Admin platform roles & account access control (with PHI redaction, self-lockout guard, and session revocation)
+    assert.equal(
+      (await fetch(`${baseUrl}/admin/roles`, { headers: { cookie: `ehr_session=${doctorToken}` } })).status,
+      403,
+    );
+    const rolesRes = await fetch(`${baseUrl}/admin/roles`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(rolesRes.status, 200);
+    const rolesPayload = await rolesRes.json();
+    assert.ok(rolesPayload.permissionsCatalog.length >= 9);
+    assert.equal(rolesPayload.roles.length, 3);
+
+    const createRoleRes = await fetch(`${baseUrl}/admin/roles`, {
+      method: 'POST',
+      headers: {
+        cookie: `ehr_session=${adminToken}`,
+        origin: 'http://127.0.0.1:3000',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Escrow Auditor',
+        baseRole: 'ADMIN',
+        description: 'Reviews disputes without managing roles',
+        permissions: ['portal:access', 'admin:resolve_disputes'],
+      }),
+    });
+    assert.equal(createRoleRes.status, 201);
+    const createdRole = await createRoleRes.json();
+    assert.equal(createdRole.slug, 'escrow-auditor');
+
+    // Built-in system role cannot be deleted
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/admin/roles/admin`, {
+          method: 'DELETE',
+          headers: { cookie: `ehr_session=${adminToken}`, origin: 'http://127.0.0.1:3000' },
+        })
+      ).status,
+      400,
+    );
+
+    // Accounts list must never expose patient names
+    const accountsRes = await fetch(`${baseUrl}/admin/accounts`, {
+      headers: { cookie: `ehr_session=${adminToken}` },
+    });
+    assert.equal(accountsRes.status, 200);
+    const accountsList = await accountsRes.json();
+    assert.equal(JSON.stringify(accountsList).includes('Secret Patient Name'), false);
+
+    // Provision a new account assigned to the custom role
+    const newWallet = '0x5555555555555555555555555555555555555555';
+    const addAcctRes = await fetch(`${baseUrl}/admin/accounts`, {
+      method: 'POST',
+      headers: {
+        cookie: `ehr_session=${adminToken}`,
+        origin: 'http://127.0.0.1:3000',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        wallet: newWallet,
+        roleSlug: 'escrow-auditor',
+        name: 'Audit Officer',
+      }),
+    });
+    assert.equal(addAcctRes.status, 201);
+    assert.equal((await addAcctRes.json()).role, 'ADMIN');
+
+    // Admin cannot suspend themselves
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/admin/accounts/${adminWallet}`, {
+          method: 'PATCH',
+          headers: {
+            cookie: `ehr_session=${adminToken}`,
+            origin: 'http://127.0.0.1:3000',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ status: 'SUSPENDED' }),
+        })
+      ).status,
+      400,
+    );
+
+    // Suspending a patient account immediately revokes their active session
+    const suspendPatRes = await fetch(`${baseUrl}/admin/accounts/${patientWallet}`, {
+      method: 'PATCH',
+      headers: {
+        cookie: `ehr_session=${adminToken}`,
+        origin: 'http://127.0.0.1:3000',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'SUSPENDED', revokedPermissions: ['portal:access'] }),
+    });
+    assert.equal(suspendPatRes.status, 200);
+    const suspendedPat = await suspendPatRes.json();
+    assert.equal(suspendedPat.status, 'SUSPENDED');
+    assert.equal(suspendedPat.revokedSessions, 1);
+
+    // Custom role deletion works and clears assigned roleSlug
+    const delRoleRes = await fetch(`${baseUrl}/admin/roles/escrow-auditor`, {
+      method: 'DELETE',
+      headers: { cookie: `ehr_session=${adminToken}`, origin: 'http://127.0.0.1:3000' },
+    });
+    assert.equal(delRoleRes.status, 200);
   } finally {
     await app.close();
     rpc.closeAllConnections();

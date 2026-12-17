@@ -1,8 +1,10 @@
 import { Controller, Get, Header, Module, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth } from '@nestjs/swagger';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { activeEscrow, bookedSql, escrow, registryAddress } from '../../common/chain.js';
 import { AuthModule, RequireRoles, RolesGuard, SessionGuard, sessionCookie } from '../auth/auth.module.js';
 import { Database, DatabaseModule } from '../../common/database.js';
+import { AdminRolesController } from './admin-roles.controller.js';
 
 type BookingStatus = 'BOOKED' | 'COMPLETED' | 'CANCELLED' | 'CLAIMED' | 'DISPUTED';
 
@@ -265,5 +267,8 @@ class AdminController {
   }
 }
 
-@Module({ imports: [AuthModule, DatabaseModule], controllers: [AdminController] })
+@Module({
+  imports: [AuthModule, DatabaseModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }])],
+  controllers: [AdminController, AdminRolesController],
+})
 export class AdminModule {}

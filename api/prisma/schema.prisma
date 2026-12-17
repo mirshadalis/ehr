@@ -15,17 +15,32 @@ enum UserStatus {
 }
 
 model User {
-  id        String     @id @default(uuid()) @db.Uuid
-  wallet    String     @unique @db.VarChar(42)
-  role      UserRole
-  name      String?
-  publicKey String?    @map("public_key")
-  registrationNumber String? @map("registration_number") @db.VarChar(80)
-  status    UserStatus
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
+  id                 String     @id @default(uuid()) @db.Uuid
+  wallet             String     @unique @db.VarChar(42)
+  role               UserRole
+  roleSlug           String?    @map("role_slug") @db.VarChar(64)
+  name               String?
+  publicKey          String?    @map("public_key")
+  registrationNumber String?    @map("registration_number") @db.VarChar(80)
+  status             UserStatus
+  revokedPermissions String[]   @default([]) @map("revoked_permissions")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
 
   @@map("users")
+}
+
+model PlatformRole {
+  slug        String   @id @db.VarChar(64)
+  name        String   @db.VarChar(80)
+  baseRole    UserRole @map("base_role")
+  description String?  @db.VarChar(240)
+  permissions String[] @default([])
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("platform_roles")
 }
 
 model AuthChallenge {
