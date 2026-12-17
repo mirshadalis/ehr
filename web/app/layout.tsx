@@ -18,6 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
+  alternates: {
+    canonical: "/",
+  },
   title: {
     default: `${siteConfig.name} — Electronic Health Records`,
     template: `%s | ${siteConfig.name}`,
@@ -29,30 +32,29 @@ export const metadata: Metadata = {
   publisher: siteConfig.author.name,
   keywords: [
     "electronic health records",
-    "hospital management",
-    "clinic portal",
-    "encrypted medical records",
-    "Base Sepolia EHR",
+    "blockchain EHR",
+    "zero-knowledge medical records",
+    "AES-256-GCM",
+    "Base Sepolia",
+    "IPFS healthcare",
   ],
   openGraph: {
     type: "website",
-    siteName: siteConfig.name,
-    title: `${siteConfig.name} — Electronic Health Records`,
+    locale: "en_US",
+    siteName: `${siteConfig.name} · Base Sepolia`,
+    title: `${siteConfig.name} — Patient-Controlled Electronic Health Records`,
     description: siteConfig.description,
     url: siteConfig.url,
   },
   twitter: {
     card: "summary_large_image",
-    title: `${siteConfig.name} — Electronic Health Records`,
+    title: `${siteConfig.name} — Patient-Controlled Electronic Health Records`,
     description: siteConfig.description,
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F5F6F8" },
-    { media: "(prefers-color-scheme: dark)", color: "#06081F" },
-  ],
+  themeColor: "#2E37A4",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
