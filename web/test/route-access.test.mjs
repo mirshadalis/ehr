@@ -20,6 +20,7 @@ import {
 test('portal route matching and RBAC access rules enforce strict role boundaries', () => {
   assert.equal(matchPortalRoute('/'), null);
   assert.equal(matchPortalRoute('/login'), null);
+  assert.equal(matchPortalRoute('/status'), null);
   assert.equal(matchPortalRoute('/api/health'), null);
   assert.equal(matchPortalRoute('/doctor/analytics'), '/doctor');
   assert.equal(matchPortalRoute('/patient/0x1234'), '/patient');
@@ -39,7 +40,7 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
   assert.equal(canAccess('PATIENT', '/patient'), false);
   assert.equal(canAccess('PATIENT', '/admin'), false);
   assert.equal(canAccess('PATIENT', '/roles'), false);
-  assert.equal(canAccess('PATIENT', '/status'), false);
+  assert.equal(canAccess('PATIENT', '/status'), true);
 
   // DOCTOR
   assert.equal(canAccess('DOCTOR', '/dashboard'), true);
@@ -55,7 +56,7 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
   assert.equal(canAccess('DOCTOR', '/doctors'), false);
   assert.equal(canAccess('DOCTOR', '/admin'), false);
   assert.equal(canAccess('DOCTOR', '/roles'), false);
-  assert.equal(canAccess('DOCTOR', '/status'), false);
+  assert.equal(canAccess('DOCTOR', '/status'), true);
 
   // ADMIN
   assert.equal(canAccess('ADMIN', '/admin'), true);

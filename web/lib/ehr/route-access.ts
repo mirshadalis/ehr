@@ -17,7 +17,6 @@ export const ROUTE_ACCESS: Record<string, PortalRole[]> = {
   "/patient": ["DOCTOR"],
   "/admin": ["ADMIN"],
   "/roles": ["ADMIN"],
-  "/status": ["ADMIN"],
   "/profile": ["PATIENT", "DOCTOR", "ADMIN", "PENDING"],
   "/logs": ["PATIENT", "DOCTOR", "ADMIN", "PENDING"],
 };

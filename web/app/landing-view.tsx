@@ -263,6 +263,21 @@ function LandingContent() {
                   {item.label}
                 </a>
               ))}
+              <Link
+                href="/status"
+                onMouseEnter={() => setHoveredNav("/status")}
+                className="relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors hover:text-foreground"
+              >
+                {hoveredNav === "/status" && (
+                  <motion.span
+                    layoutId="landing-nav-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 -z-10 rounded-md bg-accent/80 dark:bg-[#090C2A]"
+                  />
+                )}
+                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+                Status
+              </Link>
             </nav>
           </div>
 
@@ -784,6 +799,14 @@ function LandingContent() {
                 {siteConfig.author.name}
               </a>
             </span>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/status"
+              className="inline-flex items-center gap-1.5 font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+              System Status
+            </Link>
           </div>
         </div>
       </footer>

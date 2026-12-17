@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SmoothScrollProvider } from "@/components/ui/interactive";
 import { siteConfig } from "@/config/site";
 
@@ -18,6 +19,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               {siteConfig.author.name}
             </a>
           </span>
+          <span aria-hidden="true">·</span>
+          <Link
+            href="/status"
+            className="inline-flex items-center gap-1 font-medium underline-offset-4 transition-colors hover:text-primary hover:underline"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+            System Status
+          </Link>
         </footer>
       </div>
     </SmoothScrollProvider>
