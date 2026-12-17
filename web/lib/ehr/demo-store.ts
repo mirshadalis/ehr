@@ -2,6 +2,14 @@ import { formatEther, parseEther, toHex } from "viem";
 import type { Address, Hex } from "viem";
 import fitbitSampleJson from "@/public/samples/fitbit-vitals.json";
 import { normalizeTag, type ActivityLogEntry, type LogRoleScope } from "./activity-logs";
+import {
+  DEMO_PLATFORM_PERMISSIONS,
+  type AccountStatus,
+  type AdminPlatformAccount,
+  type AdminRolesResponse,
+  type PlatformRoleEntry,
+  type SystemRole,
+} from "./admin-roles-types";
 import type { Appointment, Slot } from "./appointment-wallet";
 import { findDemoPatient } from "./clinical-types";
 import { validateClinicalFileBytes } from "./file-validation";
@@ -460,6 +468,132 @@ export class DemoSandboxStore {
       action: "DoctorVerified",
       doctor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
       transactionHash: mockHex(32),
+    },
+  ];
+
+  platformRoles: Omit<PlatformRoleEntry, "assignedCount">[] = [
+    {
+      slug: "patient",
+      name: "Patient",
+      baseRole: "PATIENT",
+      description: "Default patient portal role for personal records, vitals, and consultations.",
+      permissions: ["portal:access", "appointments:book", "records:upload", "records:share", "vitals:track"],
+      isSystem: true,
+    },
+    {
+      slug: "doctor",
+      name: "Clinician (Doctor)",
+      baseRole: "DOCTOR",
+      description: "Verified clinician role for granted charts, slot publishing, and escrow consultations.",
+      permissions: ["portal:access", "appointments:manage_slots", "records:upload", "vitals:track"],
+      isSystem: true,
+    },
+    {
+      slug: "admin",
+      name: "Registry Administrator",
+      baseRole: "ADMIN",
+      description: "Platform governance role for clinician verification, disputes, and access administration (no PHI access).",
+      permissions: ["portal:access", "admin:verify_doctors", "admin:resolve_disputes", "admin:manage_roles"],
+      isSystem: true,
+    },
+    {
+      slug: "escrow-auditor",
+      name: "Escrow Auditor",
+      baseRole: "ADMIN",
+      description: "Scoped governance role limited to reviewing schedules and resolving escrow disputes.",
+      permissions: ["portal:access", "admin:resolve_disputes"],
+      isSystem: false,
+    },
+  ];
+
+  platformAccounts: AdminPlatformAccount[] = [
+    {
+      wallet: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      role: "ADMIN",
+      roleSlug: null,
+      name: "Morgan Chen",
+      registrationNumber: null,
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 1,
+      createdAt: "2026-12-01T08:00:00.000Z",
+    },
+    {
+      wallet: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      role: "DOCTOR",
+      roleSlug: null,
+      name: "Dr. Elena Vasquez",
+      registrationNumber: "MED-2026-00412",
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 1,
+      createdAt: "2026-12-02T09:30:00.000Z",
+    },
+    {
+      wallet: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      role: "DOCTOR",
+      roleSlug: null,
+      name: "Dr. Marcus Okafor",
+      registrationNumber: "MED-2026-00891",
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 1,
+      createdAt: "2026-12-03T10:15:00.000Z",
+    },
+    {
+      wallet: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      role: "DOCTOR",
+      roleSlug: null,
+      name: "Dr. Hannah Sato",
+      registrationNumber: "MED-2026-00654",
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 0,
+      createdAt: "2026-12-04T11:00:00.000Z",
+    },
+    {
+      wallet: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+      role: "DOCTOR",
+      roleSlug: null,
+      name: "Dr. Priya Nair",
+      registrationNumber: "MED-2026-01104",
+      status: "PENDING",
+      revokedPermissions: [],
+      activeSessions: 0,
+      createdAt: "2026-12-10T14:00:00.000Z",
+    },
+    {
+      wallet: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+      role: "PATIENT",
+      roleSlug: null,
+      name: null,
+      registrationNumber: null,
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 1,
+      createdAt: "2026-12-05T12:00:00.000Z",
+    },
+    {
+      wallet: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      role: "PATIENT",
+      roleSlug: null,
+      name: null,
+      registrationNumber: null,
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 0,
+      createdAt: "2026-12-06T13:20:00.000Z",
+    },
+    {
+      wallet: "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      role: "PATIENT",
+      roleSlug: null,
+      name: null,
+      registrationNumber: null,
+      status: "ACTIVE",
+      revokedPermissions: [],
+      activeSessions: 0,
+      createdAt: "2026-12-07T16:45:00.000Z",
     },
   ];
 
@@ -1668,6 +1802,261 @@ export class DemoSandboxStore {
     if (pathname === "/access-history") {
       return { grants: this.grants, views: this.views } as T;
     }
+    if (pathname === "/admin/roles" && method === "GET") {
+      const roles: PlatformRoleEntry[] = this.platformRoles.map((r) => ({
+        ...r,
+        assignedCount: this.platformAccounts.filter(
+          (a) => a.roleSlug === r.slug || (a.roleSlug === null && a.role.toLowerCase() === r.slug),
+        ).length,
+      }));
+      const res: AdminRolesResponse = {
+        permissionsCatalog: DEMO_PLATFORM_PERMISSIONS,
+        roles,
+      };
+      return res as T;
+    }
+
+    if (pathname === "/admin/roles" && method === "POST") {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (!name) throw new Error("Role name is required.");
+      const baseRole = String(body.baseRole ?? "").toUpperCase() as SystemRole;
+      if (!["PATIENT", "DOCTOR", "ADMIN"].includes(baseRole)) throw new Error("Invalid base role.");
+      const rawSlug = typeof body.slug === "string" && body.slug.trim() ? body.slug : name;
+      const slug = rawSlug.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+      if (!slug || this.platformRoles.some((r) => r.slug === slug)) {
+        throw new Error(`Platform role "${slug || name}" already exists.`);
+      }
+      const permissions = Array.isArray(body.permissions)
+        ? body.permissions.filter((p): p is string => typeof p === "string")
+        : [];
+      const created = {
+        slug,
+        name,
+        baseRole,
+        description: typeof body.description === "string" && body.description.trim() ? body.description.trim() : null,
+        permissions,
+        isSystem: false,
+      };
+      this.platformRoles.push(created);
+      const actor = this.resolveActorMeta(activeWallet);
+      this.pushLog({
+        roleScope: "ADMIN",
+        category: "governance",
+        severity: "info",
+        action: "PlatformRoleCreated",
+        title: `Created platform role "${name}" (${baseRole})`,
+        adminRedactedTitle: `Created platform role "${name}" (${baseRole})`,
+        detail: `Added custom role "${slug}" with ${permissions.length} platform permission(s).`,
+        adminRedactedDetail: `Added custom role "${slug}" with ${permissions.length} platform permission(s).`,
+        actorWallet: activeWallet,
+        actorLabel: actor.label,
+        resourceId: `role:${slug}`,
+        tags: ["compliance"],
+      });
+      return { ...created, assignedCount: 0 } as T;
+    }
+
+    if (pathname.startsWith("/admin/roles/") && method === "PATCH") {
+      const slug = decodeURIComponent(pathname.slice("/admin/roles/".length));
+      const existing = this.platformRoles.find((r) => r.slug === slug);
+      if (!existing) throw new Error("Platform role not found.");
+      if (existing.isSystem) throw new Error("Built-in system roles cannot be modified.");
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      if (typeof body.name === "string" && body.name.trim()) existing.name = body.name.trim();
+      if (typeof body.description === "string") existing.description = body.description.trim() || null;
+      if (Array.isArray(body.permissions)) {
+        existing.permissions = body.permissions.filter((p): p is string => typeof p === "string");
+      }
+      return { ...existing } as T;
+    }
+
+    if (pathname.startsWith("/admin/roles/") && method === "DELETE") {
+      const slug = decodeURIComponent(pathname.slice("/admin/roles/".length));
+      const existing = this.platformRoles.find((r) => r.slug === slug);
+      if (!existing) throw new Error("Platform role not found.");
+      if (existing.isSystem) throw new Error("Built-in system roles cannot be deleted.");
+      this.platformRoles = this.platformRoles.filter((r) => r.slug !== slug);
+      for (const acct of this.platformAccounts) {
+        if (acct.roleSlug === slug) acct.roleSlug = null;
+      }
+      const actor = this.resolveActorMeta(activeWallet);
+      this.pushLog({
+        roleScope: "ADMIN",
+        category: "governance",
+        severity: "warning",
+        action: "PlatformRoleDeleted",
+        title: `Deleted custom role "${existing.name}"`,
+        adminRedactedTitle: `Deleted custom role "${existing.name}"`,
+        detail: `Removed role "${slug}" and reverted assigned accounts to base role ${existing.baseRole}.`,
+        adminRedactedDetail: `Removed role "${slug}" and reverted assigned accounts to base role ${existing.baseRole}.`,
+        actorWallet: activeWallet,
+        actorLabel: actor.label,
+        resourceId: `role:${slug}`,
+        tags: ["compliance"],
+      });
+      return { deleted: true, slug } as T;
+    }
+
+    if (pathname === "/admin/accounts" && method === "GET") {
+      return this.platformAccounts.map((a) => ({
+        ...a,
+        name: a.role === "PATIENT" ? null : a.name,
+      })) as T;
+    }
+
+    if (pathname === "/admin/accounts" && method === "POST") {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      const wallet = typeof body.wallet === "string" ? body.wallet.trim() : "";
+      if (!/^0x[0-9a-f]{40}$/i.test(wallet)) throw new Error("Enter a valid 0x wallet address.");
+      if (this.platformAccounts.some((a) => a.wallet.toLowerCase() === wallet.toLowerCase())) {
+        throw new Error("An account already exists for this wallet.");
+      }
+      let role = String(body.role ?? "").toUpperCase() as SystemRole;
+      let roleSlug: string | null = null;
+      if (typeof body.roleSlug === "string" && body.roleSlug.trim()) {
+        const foundRole = this.platformRoles.find((r) => r.slug === body.roleSlug);
+        if (!foundRole) throw new Error("Unknown platform role.");
+        roleSlug = foundRole.slug;
+        role = foundRole.baseRole;
+      }
+      if (!["PATIENT", "DOCTOR", "ADMIN"].includes(role)) throw new Error("Invalid role.");
+      const status = (String(body.status ?? "ACTIVE").toUpperCase() as AccountStatus) || "ACTIVE";
+      const rawName = typeof body.name === "string" ? body.name.trim() : "";
+      if (role !== "PATIENT" && !rawName) throw new Error("Display name is required for DOCTOR and ADMIN accounts.");
+      const reg =
+        role === "DOCTOR" && typeof body.registrationNumber === "string" && body.registrationNumber.trim()
+          ? body.registrationNumber.trim()
+          : null;
+      const created: AdminPlatformAccount = {
+        wallet: wallet as Address,
+        role,
+        roleSlug,
+        name: role === "PATIENT" ? null : rawName,
+        registrationNumber: reg,
+        status,
+        revokedPermissions: [],
+        activeSessions: 0,
+        createdAt: new Date().toISOString(),
+      };
+      this.platformAccounts.unshift(created);
+      if (role === "DOCTOR" && !this.doctors.some((d) => d.wallet.toLowerCase() === wallet.toLowerCase())) {
+        this.doctors.push({
+          wallet: wallet as Address,
+          name: rawName,
+          registrationNumber: reg,
+          status,
+          feeWei: parseEther("0.005").toString(),
+        });
+      }
+      const actor = this.resolveActorMeta(activeWallet);
+      this.pushLog({
+        roleScope: "ADMIN",
+        category: "governance",
+        severity: "success",
+        action: "AccountProvisioned",
+        title: `Provisioned ${role} account (${shortAddress(wallet, 5)})`,
+        adminRedactedTitle: `Provisioned ${role} account (${shortAddress(wallet, 5)})`,
+        detail: `Assigned role ${roleSlug ?? role} with status ${status}.`,
+        adminRedactedDetail: `Assigned role ${roleSlug ?? role} with status ${status}.`,
+        actorWallet: activeWallet,
+        actorLabel: actor.label,
+        targetWallet: wallet as Address,
+        tags: ["compliance"],
+      });
+      return created as T;
+    }
+
+    if (pathname.startsWith("/admin/accounts/") && pathname.endsWith("/revoke-sessions") && method === "POST") {
+      const target = decodeURIComponent(
+        pathname.slice("/admin/accounts/".length, -"/revoke-sessions".length),
+      );
+      if (target.toLowerCase() === activeWallet.toLowerCase()) {
+        throw new Error("Use sign out to end your own active session.");
+      }
+      const acct = this.platformAccounts.find((a) => a.wallet.toLowerCase() === target.toLowerCase());
+      const revoked = acct?.activeSessions ?? 0;
+      if (acct) acct.activeSessions = 0;
+      return { wallet: target, revokedSessions: revoked } as T;
+    }
+
+    if (pathname.startsWith("/admin/accounts/") && method === "PATCH") {
+      const target = decodeURIComponent(pathname.slice("/admin/accounts/".length));
+      const acct = this.platformAccounts.find((a) => a.wallet.toLowerCase() === target.toLowerCase());
+      if (!acct) throw new Error("Account not found.");
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      let nextRole = acct.role;
+      let nextRoleSlug = acct.roleSlug;
+      let nextStatus = acct.status;
+      let nextRevoked = [...acct.revokedPermissions];
+
+      if (typeof body.role === "string") {
+        nextRole = body.role.toUpperCase() as SystemRole;
+        if (nextRole !== acct.role) nextRoleSlug = null;
+      }
+      if (body.roleSlug !== undefined) {
+        if (!body.roleSlug) {
+          nextRoleSlug = null;
+        } else if (typeof body.roleSlug === "string") {
+          const foundRole = this.platformRoles.find((r) => r.slug === body.roleSlug);
+          if (!foundRole) throw new Error("Unknown platform role.");
+          nextRoleSlug = foundRole.slug;
+          nextRole = foundRole.baseRole;
+        }
+      }
+      if (typeof body.status === "string") {
+        nextStatus = body.status.toUpperCase() as AccountStatus;
+      }
+      if (Array.isArray(body.revokedPermissions)) {
+        nextRevoked = body.revokedPermissions.filter((p): p is string => typeof p === "string");
+        if (nextRevoked.includes("portal:access")) nextStatus = "SUSPENDED";
+      }
+
+      if (target.toLowerCase() === activeWallet.toLowerCase()) {
+        if (nextStatus !== "ACTIVE" || nextRole !== "ADMIN" || nextRevoked.includes("admin:manage_roles")) {
+          throw new Error("You cannot suspend, demote, or revoke role management on your own admin account.");
+        }
+      }
+
+      const losingAdmin =
+        acct.role === "ADMIN" && acct.status === "ACTIVE" && (nextRole !== "ADMIN" || nextStatus !== "ACTIVE");
+      if (losingAdmin) {
+        const activeAdmins = this.platformAccounts.filter((a) => a.role === "ADMIN" && a.status === "ACTIVE").length;
+        if (activeAdmins <= 1) throw new Error("At least one active ADMIN account is required.");
+      }
+
+      const killSessions =
+        nextStatus === "SUSPENDED" || nextRole !== acct.role || nextRevoked.length > acct.revokedPermissions.length;
+      const revokedSessions = killSessions ? acct.activeSessions : 0;
+
+      acct.role = nextRole;
+      acct.roleSlug = nextRoleSlug;
+      acct.status = nextStatus;
+      acct.revokedPermissions = nextRevoked;
+      if (killSessions) acct.activeSessions = 0;
+
+      const docRow = this.doctors.find((d) => d.wallet.toLowerCase() === acct.wallet.toLowerCase());
+      if (docRow && nextRole === "DOCTOR") docRow.status = nextStatus;
+
+      const actor = this.resolveActorMeta(activeWallet);
+      this.pushLog({
+        roleScope: "ADMIN",
+        category: "governance",
+        severity: nextStatus === "SUSPENDED" ? "critical" : "info",
+        action: nextStatus === "SUSPENDED" ? "PlatformAccessRevoked" : "PlatformAccessUpdated",
+        title: `${nextStatus === "SUSPENDED" ? "Revoked access for" : "Updated role/access for"} ${acct.role === "PATIENT" ? shortAddress(acct.wallet, 5) : acct.name ?? shortAddress(acct.wallet, 5)}`,
+        adminRedactedTitle: `${nextStatus === "SUSPENDED" ? "Revoked platform access" : "Updated platform access"} (${shortAddress(acct.wallet, 5)})`,
+        detail: `Role: ${nextRoleSlug ?? nextRole} · Status: ${nextStatus} · Revoked scopes: ${nextRevoked.length}.`,
+        adminRedactedDetail: `Role: ${nextRoleSlug ?? nextRole} · Status: ${nextStatus} · Revoked scopes: ${nextRevoked.length}.`,
+        actorWallet: activeWallet,
+        actorLabel: actor.label,
+        targetWallet: acct.wallet as Address,
+        tags: ["compliance"],
+      });
+
+      return { ...acct, name: acct.role === "PATIENT" ? null : acct.name, revokedSessions } as T;
+    }
+
     if (pathname === "/admin/doctors") {
       return this.doctors.map(({ wallet, name, registrationNumber, status }) => ({
         wallet,
