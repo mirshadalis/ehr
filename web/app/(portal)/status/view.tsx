@@ -174,11 +174,41 @@ export function StatusView() {
     return () => controller.abort();
   }, [useAdminSystem]);
 
+  const allOperational =
+    Boolean(health) &&
+    !unavailable &&
+    Object.values(health!.services).every((state) => state === "up");
+
   const indexerOnlyDegraded =
-    health &&
-    health.services.api === "up" &&
-    health.services.database === "up" &&
-    health.services.indexer === "down";
+    Boolean(health) &&
+    !unavailable &&
+    health!.services.api === "up" &&
+    health!.services.database === "up" &&
+    health!.services.rpc === "up" &&
+    health!.services.pinata === "up" &&
+    health!.services.indexer === "down";
+
+  const statusTone: "success" | "warning" | "destructive" = unavailable
+    ? "destructive"
+    : allOperational
+      ? "success"
+      : indexerOnlyDegraded
+        ? "warning"
+        : health
+          ? "destructive"
+          : "success";
+
+  const statusLabel = unavailable
+    ? "Unavailable"
+    : allOperational
+      ? "Operational"
+      : indexerOnlyDegraded
+        ? "Indexer Syncing"
+        : health
+          ? "Degraded"
+          : httpStatus === 200
+            ? "Operational"
+            : null;
 
   return (
     <div className="space-y-6">
@@ -200,8 +230,24 @@ export function StatusView() {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-border bg-card px-4 py-2.5 text-xs shadow-card">
         <div className="flex flex-wrap items-center gap-2">
           <span className="relative flex h-2 w-2 shrink-0">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
+            <span
+              className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                statusTone === "success"
+                  ? "bg-success"
+                  : statusTone === "warning"
+                    ? "bg-warning"
+                    : "bg-destructive"
+              }`}
+            />
+            <span
+              className={`relative inline-flex h-2 w-2 rounded-full ${
+                statusTone === "success"
+                  ? "bg-success"
+                  : statusTone === "warning"
+                    ? "bg-warning"
+                    : "bg-destructive"
+              }`}
+            />
           </span>
           <span className="font-semibold text-foreground">EHR Backend Health</span>
           <span className="font-mono text-2xs text-muted-foreground">
@@ -214,9 +260,7 @@ export function StatusView() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-2xs text-muted-foreground">
-          {httpStatus !== null && (
-            <Badge variant={httpStatus === 200 ? "success" : "warning"}>HTTP {httpStatus}</Badge>
-          )}
+          {statusLabel && <Badge variant={statusTone}>{statusLabel}</Badge>}
           {latencyMs !== null && <span>{latencyMs} ms</span>}
           {system?.probes.databaseMs !== null && system?.probes.databaseMs !== undefined && (
             <span>DB {system.probes.databaseMs} ms</span>
