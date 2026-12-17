@@ -5,6 +5,7 @@ import {
   CalendarClock,
   FileText,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   ScrollText,
   Share2,
@@ -67,6 +68,7 @@ export const adminNavigation: NavGroup[] = [
     label: "Administration",
     items: [
       { title: "Approvals & Disputes", href: "/admin", icon: ShieldCheck },
+      { title: "Roles & Access", href: "/roles", icon: KeyRound },
       { title: "Appointment Calendar", href: "/appointments", icon: CalendarClock },
       { title: "Service Status", href: "/status", icon: Activity },
     ],
@@ -105,6 +107,7 @@ export const navigation: NavGroup[] = [
       { title: "Appointments", href: "/appointments", icon: CalendarClock },
       { title: "My Vitals", href: "/vitals", icon: HeartPulse },
       { title: "Administration", href: "/admin", icon: ShieldCheck },
+      { title: "Roles & Access", href: "/roles", icon: KeyRound },
       { title: "Service Status", href: "/status", icon: Activity },
       { title: "Profile", href: "/profile", icon: User },
       { title: "Activity Logs", href: "/logs", icon: ScrollText },

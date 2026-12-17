@@ -38,6 +38,7 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
   assert.equal(canAccess('PATIENT', '/doctor/analytics'), false);
   assert.equal(canAccess('PATIENT', '/patient'), false);
   assert.equal(canAccess('PATIENT', '/admin'), false);
+  assert.equal(canAccess('PATIENT', '/roles'), false);
   assert.equal(canAccess('PATIENT', '/status'), false);
 
   // DOCTOR
@@ -53,10 +54,12 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
   assert.equal(canAccess('DOCTOR', '/vitals'), false);
   assert.equal(canAccess('DOCTOR', '/doctors'), false);
   assert.equal(canAccess('DOCTOR', '/admin'), false);
+  assert.equal(canAccess('DOCTOR', '/roles'), false);
   assert.equal(canAccess('DOCTOR', '/status'), false);
 
   // ADMIN
   assert.equal(canAccess('ADMIN', '/admin'), true);
+  assert.equal(canAccess('ADMIN', '/roles'), true);
   assert.equal(canAccess('ADMIN', '/appointments'), true);
   assert.equal(canAccess('ADMIN', '/status'), true);
   assert.equal(canAccess('ADMIN', '/profile'), true);
@@ -72,6 +75,7 @@ test('portal route matching and RBAC access rules enforce strict role boundaries
   assert.equal(canAccess('PENDING', '/records'), false);
   assert.equal(canAccess('PENDING', '/doctor'), false);
   assert.equal(canAccess('PENDING', '/admin'), false);
+  assert.equal(canAccess('PENDING', '/roles'), false);
   assert.equal(canAccess('PENDING', '/appointments'), false);
 
   // Home + demo role guards

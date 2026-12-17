@@ -25,6 +25,7 @@ import {
   Download,
   FileText,
   Gavel,
+  KeyRound,
   Search,
   Server,
   ShieldAlert,
@@ -605,6 +606,13 @@ function AdminWorkspace() {
               label="Refresh"
               onRefresh={loadReports}
             />
+            <Link
+              href="/roles"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Roles &amp; Access
+            </Link>
             <Link
               href="/appointments?view=calendar"
               className={buttonVariants({ variant: "outline" })}
