@@ -6,7 +6,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="flex flex-1 items-center justify-center p-4 sm:p-6">{children}</div>
       <footer className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 pb-5 text-center text-2xs text-muted-foreground">
         <span>
-          &copy; 2025 {siteConfig.name} · Designed &amp; developed by{" "}
+          &copy; 2026 {siteConfig.name} · Designed &amp; developed by{" "}
           <a
             href={siteConfig.author.url}
             target="_blank"

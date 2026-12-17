@@ -4,7 +4,7 @@ export function Footer() {
   return (
     <footer className="mt-8 flex flex-col items-center justify-center gap-1 border-t border-border/80 pt-4 text-center text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-        <span>&copy; 2025 {siteConfig.name}</span>
+        <span>&copy; 2026 {siteConfig.name}</span>
         <span aria-hidden="true">·</span>
         <span>
           Designed &amp; developed by{" "}
