@@ -73,6 +73,21 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
       smoothWheel: true,
       wheelMultiplier: 0.95,
       touchMultiplier: 1.2,
+      prevent: (node) => {
+        let el: HTMLElement | null = node;
+        while (el && el !== document.body) {
+          if (
+            el.hasAttribute("data-lenis-prevent") ||
+            el.getAttribute("role") === "dialog" ||
+            el.getAttribute("role") === "listbox" ||
+            el.hasAttribute("cmdk-list")
+          ) {
+            return true;
+          }
+          el = el.parentElement;
+        }
+        return false;
+      },
     });
     lenisRef.current = lenis;
 
