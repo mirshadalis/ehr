@@ -16,8 +16,8 @@ Patient-controlled electronic health records, clinical vitals tracking, and escr
 ## TL;DR
 
 - **What it does:** Patients encrypt clinical documents locally in the browser, pin ciphertext to IPFS (Pinata), and anchor content digests on Base Sepolia (`EHRRegistry`). Clinicians can only decrypt records when they hold **both** an active on-chain grant and a recipient-wrapped `X25519` key. Consultations are booked and settled through an on-chain escrow (`ConsultationEscrow`).
-- **Role-scoped portal:** Dedicated experiences for **Patients** (vault, vitals, grants, appointments), **Doctors** (granted charts, SOAP notes, e-Rx, schedule calendar, appointment insights), and **Admins** (clinician verification, dispute resolution, platform RBAC & session revocation, system health — with strict server-side PHI redaction).
-- **Try without a wallet or backend:** Visit `/test` for a self-contained in-browser Demo Sandbox with instant role switching (Patient / Doctor / Admin) and dynamic dates.
+- **Role-scoped portal:** Dedicated experiences for **Patients** (vault, vitals, grants, appointments), **Doctors** (granted charts, SOAP notes, e-Rx, schedule calendar, appointment insights), and **Admins** (clinician verification, dispute resolution, platform RBAC & session revocation — with strict server-side PHI redaction).
+- **Public status & instant demo:** Visit `/status` to check live backend/chain health without signing in, or `/test` for a self-contained in-browser Demo Sandbox with instant role switching (Patient / Doctor / Admin) and dynamic dates.
 
 ---
 
@@ -107,22 +107,19 @@ sequenceDiagram
 
 | Role | Routes | Highlights |
 | --- | --- | --- |
-| **Public / Sandbox** | `/`, `/login`, `/register`, `/test` | SIWE wallet sign-in, patient/doctor onboarding, offline multi-role Demo Sandbox with dynamically dated charts & calendar |
+| **Public / Sandbox** | `/`, `/status`, `/login`, `/register`, `/test` | Public real-time system health page, SIWE wallet sign-in, patient/doctor onboarding, offline multi-role Demo Sandbox with dynamically dated charts & calendar |
 | **Patient** | `/dashboard`, `/records`, `/access`, `/vitals`, `/doctors`, `/appointments`, `/profile`, `/logs` | Client-side encrypted vault with inline preview & retry anchoring, X25519 sharing & instant revocation, PostgreSQL clinical vitals + Fitbit telemetry, verified doctor directory, escrow booking & calendar |
 | **Doctor** | `/dashboard`, `/doctor`, `/doctor/analytics`, `/appointments`, `/profile`, `/logs` | Grouped 6-month appointment insights, granted patient charts, structured SOAP notes & e-prescriptions, decrypted patient vitals analytics, interactive Month/Week/Day/Agenda calendar, 30-min slot & fee publishing |
-| **Admin** | `/admin`, `/roles`, `/appointments`, `/status`, `/profile`, `/logs` | Per-doctor metrics, clinician verification & suspension queue, escrow dispute arbitration, custom platform roles & permission revocation with instant session invalidation, per-contract indexer health & redacted audit logs |
+| **Admin** | `/admin`, `/roles`, `/appointments`, `/profile`, `/logs` | Per-doctor metrics, clinician verification & suspension queue, escrow dispute arbitration, custom platform roles & permission revocation with instant session invalidation, redacted audit logs & enriched `/status` telemetry |
 
 ---
 
-## Tech Stack & Requirements
+## Tech Stack, Project Structure & Reference
 
-### Prerequisites
+**Prerequisites:** **Node.js `24 LTS`** (`.nvmrc` pinned to `24`), **npm `10+`**, **PostgreSQL 16+** (Docker Compose v2 or hosted [Neon](https://neon.com/)), and optionally MetaMask + Base Sepolia RPC + [Pinata](https://pinata.cloud/) credentials for live chain/IPFS mode.
 
-- **Node.js** `24 LTS` (`.nvmrc` pinned to `24`) and **npm** `10+`
-- **PostgreSQL 16+** — local via Docker Compose v2, or hosted on [Neon](https://neon.com/)
-- **Optional (Live Chain & Storage Mode):** MetaMask on Base Sepolia (`84532`), Base Sepolia RPC endpoint (Alchemy/Infura/QuickNode), and [Pinata](https://pinata.cloud/) API JWT + dedicated gateway
-
-### Libraries & Versions
+<details>
+<summary><strong>Libraries &amp; Exact Versions (web / api / contracts / tooling)</strong></summary>
 
 | Workspace | Category | Packages & Versions |
 | --- | --- | --- |
@@ -134,9 +131,10 @@ sequenceDiagram
 | **`contracts/`** | Smart Contracts | `solidity` `0.8.28`, `hardhat` `3.25.0`, `@openzeppelin/contracts` `^5.6.1`, `@nomicfoundation/hardhat-ignition` `^3.1.11`, `@nomicfoundation/hardhat-verify` `^3.1.6` |
 | **Root** | Tooling & Validation | `typescript` `~5.9.3`, `eslint` `^9.39.0`, `eslint-config-next` `16.5.1`, `zod` `^4.6.7`, `@neon/config` `^1.14.20` |
 
----
+</details>
 
-## Project Structure
+<details>
+<summary><strong>Full Project Directory Tree</strong></summary>
 
 ```text
 EHR/
@@ -154,7 +152,7 @@ EHR/
 │   │   ├── common/                 # PostgreSQL pool, Base Sepolia client, Pinata transport
 │   │   ├── indexer/                # Block indexer, doctor status sync, stale upload cleanup
 │   │   ├── modules/                # auth, profile, records, appointments, vitals, admin, logs, health
-│   │   ├── app.ts                  # NestJS app factory, Helmet-style headers, CORS, Swagger
+│   │   ├── app.ts                  # NestJS app factory, security headers, CORS, Swagger
 │   │   ├── main.ts                 # HTTP API entrypoint (API_HOST / API_PORT)
 │   │   └── indexer-runner.ts       # Standalone background event-indexing worker
 │   └── test/                       # Storage, auth, indexer, and portal/security test suites
@@ -162,7 +160,8 @@ EHR/
 │   ├── app/
 │   │   ├── (auth)/                 # /login, /register, /test (offline sandbox)
 │   │   ├── (portal)/               # Role-gated workspace (dashboard, records, vitals, appointments,
-│   │   │                           # access, doctors, doctor, admin, roles, logs, status, profile)
+│   │   │                           # access, doctors, doctor, admin, roles, logs, profile)
+│   │   ├── status/                 # Public standalone /status page (enriched for signed-in Admins)
 │   │   └── api/[...path]/route.ts  # Same-origin API proxy with CSRF & payload enforcement
 │   ├── components/                 # ehr/ (calendar, vitals, dashboards), layout/, providers/, ui/
 │   ├── lib/ehr/                    # Crypto, SIWE wallet clients, demo sandbox store, RBAC helpers
@@ -177,9 +176,12 @@ EHR/
 └── compose.production.yaml         # All-in-one VPS stack (Caddy + Web + API + Indexer)
 ```
 
----
+</details>
 
-## Deployed Contracts (Base Sepolia · Chain `84532`)
+<details>
+<summary><strong>Deployed Contracts (Base Sepolia · Chain 84532) &amp; REST API Surface</strong></summary>
+
+#### Smart Contracts
 
 | Contract | Address | Start Block | Purpose |
 | --- | --- | --- | --- |
@@ -187,11 +189,9 @@ EHR/
 | `ConsultationEscrow` *(Active)* | `0xb01E5b179fEeA053bc1eeDe277563986286358DD` | `71521552` | Doctor fee config, 30-min bucket overlap prevention, booking & dispute escrow |
 | `ConsultationEscrow` *(Legacy)* | `0xb47893CCD8f9ea828CBC3C64bBF0e0D7116CBBF1` | `71273144` | Indexed alongside active escrow for settling historical bookings |
 
----
+#### REST API Endpoints
 
-## API Surface Overview
-
-When running locally in development, interactive OpenAPI docs are available at `http://127.0.0.1:3001/docs` (automatically disabled in `NODE_ENV=production` unless `ENABLE_SWAGGER=1`).
+Interactive OpenAPI docs run at `http://127.0.0.1:3001/docs` in development (disabled in `NODE_ENV=production` unless `ENABLE_SWAGGER=1`).
 
 | Prefix | Key Endpoints | Access |
 | --- | --- | --- |
@@ -204,54 +204,49 @@ When running locally in development, interactive OpenAPI docs are available at `
 | `/admin` | `GET /admin/stats`, `GET /admin/doctors`, `GET /admin/users`, `GET /admin/audit`, `GET /admin/appointments`, `GET /admin/appointments/disputes`, `GET /admin/system`, `GET/POST/PATCH/DELETE /admin/roles`, `GET/POST/PATCH /admin/accounts`, `POST /admin/accounts/:wallet/revoke-sessions` | Active Admin (PHI redacted) |
 | `/logs` & `/health` | `GET /logs` (role-scoped), `GET /health` (DB, RPC, Pinata, indexer lag) | Authenticated / Public health |
 
+</details>
+
 ---
 
 ## Running Locally
 
-### 1. Install dependencies & configure environment
+### 1. Install & configure environment
 
 ```bash
 npm ci
 cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 ```
 
-Fill in `.env` (for full live mode, add `BASE_SEPOLIA_RPC_URL`, `PINATA_JWT`, and `PINATA_GATEWAY_URL`; for offline sandbox testing only, you can skip directly to `npm run dev:web` and open `/test`).
+Fill in `.env` (`BASE_SEPOLIA_RPC_URL`, `PINATA_JWT`, and `PINATA_GATEWAY_URL` for live mode; for offline sandbox testing only, skip to `npm run dev:web` and open `/test`).
 
-> **Origin tip:** Set `WEB_ORIGIN` in `.env` to match the exact URL you open in your browser (`http://localhost:3000` or `http://127.0.0.1:3000`) so SIWE domain verification and session cookies match cleanly.
+> **Origin tip:** Set `WEB_ORIGIN` in `.env` to match the exact URL you open (`http://localhost:3000` or `http://127.0.0.1:3000`) so SIWE domain checks and cookies align.
 
 ### 2. Start PostgreSQL & apply migrations
 
-**Option A — Local Docker PostgreSQL:**
 ```bash
+# Option A — Local Docker PostgreSQL
 docker compose up -d --wait postgres
 npm exec -w api -- prisma migrate deploy
-```
 
-**Option B — Hosted Neon PostgreSQL:**
-```bash
-# Set DATABASE_URL in .env to your Neon connection string, then:
+# Option B — Hosted Neon PostgreSQL (set DATABASE_URL in .env first)
 npm exec -w api -- prisma migrate deploy
 ```
 
-### 3. Start the services (in separate terminals)
+### 3. Run the apps (in separate terminals)
 
 ```bash
-# Terminal 1 — NestJS API (http://127.0.0.1:3001)
-npm run dev:api
-
-# Terminal 2 — Next.js Portal (http://127.0.0.1:3000 or http://localhost:3000)
-npm run dev:web
-
-# Terminal 3 (optional, for live on-chain sync) — Finalized Block Indexer
-npm run build -w api && npm run indexer -w api
+npm run dev:api                                       # NestJS API (port 3001)
+npm run dev:web                                       # Next.js Portal (port 3000)
+npm run build -w api && npm run indexer -w api        # Optional: live chain event indexer
 ```
 
-*(Append `-- --once` to `npm run indexer -w api` to catch up and exit; set `INDEXER_BLOCKS_PER_BATCH` if your RPC supports larger `eth_getLogs` ranges.)*
+*(Append `-- --once` to `npm run indexer -w api` to catch up and exit; set `INDEXER_BLOCKS_PER_BATCH=10000` with an RPC like `https://base-sepolia-rpc.publicnode.com` for fast historical catch-up.)*
 
-### 4. Verify & run tests
+<details>
+<summary><strong>All Test &amp; Quality Commands</strong></summary>
 
 ```bash
-# Static quality & production build across all 3 workspaces
+# Static quality & full monorepo build
 npm run lint
 npm run typecheck -w web
 npm run build
@@ -269,11 +264,11 @@ npm run test:auth -w api           # SIWE wallet challenge & session rotation
 npm run test:indexer -w api        # Checkpoint persistence & duplicate log handling
 ```
 
+</details>
+
 ---
 
 ## Cloud Deployment Guide
-
-### Hosting Options & Recommendations
 
 | Strategy | Best For | Stack | Indexer Support |
 | --- | --- | --- | --- |
@@ -281,25 +276,42 @@ npm run test:indexer -w api        # Checkpoint persistence & duplicate log hand
 | **Quick Staging Stack** | Fast showcase & sandbox/REST demo | **Vercel** (`web/`) + **Vercel Serverless** (`api` via `scripts/stage-vercel-api.mjs`) + **Neon** + **Pinata** | Run indexer on-demand or separate worker |
 | **Single-VPS All-in-One** | Full self-hosted control | **Docker Compose** (`compose.production.yaml` + Caddy automatic HTTPS) + **Neon** or local Postgres | Built-in container service |
 
-### Recommended Cloud Deployment Steps (Vercel + Render/Railway + Neon)
+### Recommended Steps (Vercel + Render/Railway + Neon)
 
-1. **Database (Neon):** Create a PostgreSQL database and apply migrations once against the direct/unpooled URL:
+1. **Database (Neon):** Apply migrations once against your direct/unpooled Neon URL:
    ```bash
    DATABASE_URL="postgresql://..." npm exec -w api -- prisma migrate deploy
    ```
 2. **Backend API + Indexer (Render / Railway / Fly.io):**
-   - Deploy a **Web Service** from the repository root using `Dockerfile` (starts `node api/dist/main.js`).
-   - Deploy a **Background Worker** from the same image with command `node api/dist/indexer-runner.js`.
-   - Note that `api/src/main.ts` listens on `API_HOST` (`0.0.0.0`) and `API_PORT` (`3001` by default) — align `API_PORT` with your host's expected port and set `API_TRUST_PROXY=1`.
+   - Deploy a **Web Service** from the repo root using `Dockerfile` (`node api/dist/main.js`, setting `API_HOST=0.0.0.0`, `API_PORT=3001`, `API_TRUST_PROXY=1`).
+   - Deploy a **Background Worker** from the same image with command `node api/dist/indexer-runner.js` and `INDEXER_BLOCKS_PER_BATCH=10000`.
 3. **Frontend (Vercel):**
-   - Import the repository in Vercel with **Root Directory** set to `web` and Node.js `24.x`.
+   - Import the repo with **Root Directory** = `web` and Node.js `24.x`.
    - Set `EHR_API_UPSTREAM=https://<your-api-domain>` and `NEXT_PUBLIC_SITE_URL=https://<your-web-domain>`.
-   - Once deployed, set `WEB_ORIGIN=https://<your-web-domain>` (no trailing slash) on the backend API and redeploy the API.
-4. **Post-Deploy Verification:**
-   - Check `https://<your-web-domain>/api/health` to confirm `api`, `database`, `rpc`, `pinata`, and `indexer` are healthy.
-   - Smoke test `/test` (Demo Sandbox) and `/login` (MetaMask Base Sepolia sign-in).
+   - Set `WEB_ORIGIN=https://<your-web-domain>` (no trailing slash) on the backend API and redeploy the API.
+4. **Verify:** Open `https://<your-web-domain>/status` to confirm all 5 services (`EHR API`, `PostgreSQL`, `Base Sepolia RPC`, `Pinata`, `Finality Indexer`) are **Up**.
 
-#### Optional: Staging the API on Vercel Serverless
+<details>
+<summary><strong>Environment Variables Reference &amp; Alternative Deployments (Vercel Staging / Single-VPS Caddy)</strong></summary>
+
+#### Environment Variables
+
+| Variable | Where Needed | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | API, Indexer, Migrations | PostgreSQL connection string (Neon pooler at runtime; unpooled for migrations) |
+| `WEB_ORIGIN` | API | Exact public HTTPS origin of the frontend (e.g. `https://ehr.example.com`, no trailing slash) |
+| `BASE_SEPOLIA_RPC_URL` | API, Indexer, Contracts | Base Sepolia JSON-RPC endpoint |
+| `INDEXER_BLOCKS_PER_BATCH` | Indexer | Optional `eth_getLogs` batch size (`200` default; up to `10000` on compatible RPCs) |
+| `PINATA_JWT` | API, Indexer | Pinata API token for pinning/unpinning encrypted blobs |
+| `PINATA_GATEWAY_URL` | API | Dedicated HTTPS Pinata gateway URL |
+| `API_HOST` / `API_PORT` | API | Bind address (`0.0.0.0` in containers) and port (`3001` default) |
+| `API_TRUST_PROXY` | API | Set to `1` behind reverse proxies (auto-enabled on Vercel) |
+| `ENABLE_SWAGGER` | API | Optional (`1` to expose `/docs` in production; off by default) |
+| `EHR_API_UPSTREAM` | Web (Vercel/Node) | HTTPS origin of the deployed NestJS API proxied by `/api/[...path]` |
+| `NEXT_PUBLIC_SITE_URL` | Web | Public canonical site URL for OpenGraph/Twitter metadata |
+| `DEPLOYER_PRIVATE_KEY` | Contracts *(CLI only)* | Disposable testnet wallet private key for Hardhat deployments (never set on web/API) |
+
+#### Staging the API on Vercel Serverless
 
 ```bash
 npm run build -w api
@@ -307,7 +319,7 @@ node scripts/stage-vercel-api.mjs
 cd .vercel-api && vercel --prod
 ```
 
-#### Optional: Single-VPS Deployment with Caddy HTTPS
+#### Single-VPS Deployment with Caddy HTTPS
 
 Point DNS A/AAAA records to your server (ports `80` and `443` open), apply Prisma migrations, and launch:
 
@@ -316,27 +328,13 @@ docker compose --env-file /path/to/private.env -f compose.production.yaml build 
 docker compose --env-file /path/to/private.env -f compose.production.yaml up -d --no-build
 ```
 
-### Environment Variables Reference
-
-| Variable | Where Needed | Description |
-| --- | --- | --- |
-| `DATABASE_URL` | API, Indexer, Migrations | PostgreSQL connection string (Neon pooler URL at runtime; unpooled for migrations) |
-| `WEB_ORIGIN` | API | Exact public HTTPS origin of the frontend (e.g. `https://ehr.example.com`, no trailing slash) |
-| `BASE_SEPOLIA_RPC_URL` | API, Indexer, Contracts | Base Sepolia JSON-RPC endpoint |
-| `PINATA_JWT` | API, Indexer | Pinata API token for pinning/unpinning encrypted blobs |
-| `PINATA_GATEWAY_URL` | API | Dedicated HTTPS Pinata gateway URL |
-| `API_HOST` / `API_PORT` | API | Bind address (`0.0.0.0` in containers) and port (`3001` default) |
-| `API_TRUST_PROXY` | API | Set to `1` behind reverse proxies (auto-enabled on Vercel) |
-| `ENABLE_SWAGGER` | API | Optional (`1` to expose `/docs` in production; off by default) |
-| `EHR_API_UPSTREAM` | Web (Vercel/Node) | HTTPS origin of the deployed NestJS API proxied by `/api/[...path]` |
-| `NEXT_PUBLIC_SITE_URL` | Web | Public canonical site URL for metadata/OpenGraph |
-| `DEPLOYER_PRIVATE_KEY` | Contracts *(CLI only)* | Disposable testnet wallet private key for Hardhat deployments (never set on web/API) |
+</details>
 
 ---
 
 ## Security & Known Limits
 
-- **Deterministic encryption identity:** A wallet signature over a versioned domain message derives the user's `X25519` keypair. Treat that signature as a secret; switching to a wallet implementation with non-deterministic ECDSA signatures (`RFC 6979` non-compliant) can prevent unwrapping older keys.
+- **Deterministic encryption identity:** A wallet signature over a versioned domain message derives the user's `X25519` keypair. Treat that signature as a secret; switching to a wallet with non-deterministic ECDSA signatures can prevent unwrapping older keys.
 - **Immutability & retention:** Revoking an on-chain grant immediately blocks future API reads, but recipients can retain files they previously decrypted, on-chain ciphertext hashes are permanent, and IPFS copies may persist beyond unpinning.
 - **Admin bootstrap:** Admin governance routes require an active `ADMIN` account in PostgreSQL; on-chain doctor approvals and dispute resolutions also require the `EHRRegistry` contract admin wallet.
 - **Fitbit sample generator:** The bundled 7-day telemetry fixture comes from the [CC0 Fitbit dataset](https://www.kaggle.com/datasets/arashnic/fitbit) and can be regenerated via `python scripts/fitbit-samples.py /path/to/csvs /path/to/output`.
