@@ -43,6 +43,7 @@ export const config = {
     "/appointments/:path*",
     "/doctor/:path*",
     "/admin/:path*",
+    "/roles/:path*",
     "/status/:path*",
     "/profile/:path*",
     "/logs/:path*",
