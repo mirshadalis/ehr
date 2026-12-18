@@ -13,7 +13,7 @@ import { EhrProvider } from "./ehr-provider";
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ReduxProvider store={store}>
-      <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
         <MotionConfig reducedMotion="user">
           <TooltipProvider>
             <ConfirmDialogProvider>
